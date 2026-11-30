@@ -150,9 +150,9 @@ variables numéricas que sirven para representar las categóricas. En este
 caso utilizamos la secuencia 0 y 1, en el caso de género favorito se
 generarán nuevas variables (columnas) que representen cada género de
 música y en cada fila aparecerá 1 ó 0 dependiendo de si en el género
-favorito de ese encuestado o no respectivamente. Por oto lado, en
-la variable plataforma seguiremos un patrón similar solo que 1 representa si escucha en esa
-plataforma y 0 si no.
+favorito de ese encuestado o no respectivamente. Por oto lado, en la
+variable plataforma seguiremos un patrón similar solo que 1 representa
+si escucha en esa plataforma y 0 si no.
 
 **trabajando,instrumentisra,musico,explorador,extranjero:** en el caso
 de estas cinco variables, tenemos un claro ejemplo de binariedad ya que
@@ -221,7 +221,7 @@ objetivo (efectos) ya que el PCA es una técnica no supervisada y no
 utiliza la variable respuesta. También centramos las variables y las
 estandarizamos para que variables en distintas escalas no salgan
 dominantes por su magnitud. Calculamos la varianza explicada por cada
-componente principal y el porcentaje acumulado para evaluar cuánta
+componente principal y el porcentaje acumulado para evaluar cuanta
 infromación recoge cada dimensión.
 
 ```{r}
@@ -264,10 +264,10 @@ El diagrama de barras nos ha servido para poder visualizar la varianza
 que aporta cada componente principal, apareciendo en el eje horizontal
 las 47 dimensiones (componentes principales) obtenidas, y en el eje
 vertical el porcentaje de varianza explicada por cada componente de
-forma individual. Además, la tabla generada nos irá mostrando la varianza
-acumulada obtenida, se ve que la primera dimensión recoge el mayor
-porcentaje (en torno al 9%) descendiendo gradualmente a lo largo del
-resto de dimensiones hasta llegar a 0% en las últimas. Al avanzar de
+forma individual. Además, la tabla generada nos irá mostrando la
+varianza acumulada obtenida. Se ve que la primera dimensión recoge el
+mayor porcentaje (en torno al 9%) descendiendo gradualmente a lo largo
+del resto de dimensiones hasta llegar a 0% en las últimas. Al avanzar de
 forma escalonada de la dimensión 11 en adelante, donde ya se supera el
 50% acumulado, se necesitan bastantes dimensiones para acumular un
 porcentaje alto de varianza total.
@@ -313,13 +313,14 @@ principales donde cada punto representa una observación de nuestro
 conjunto de datos y se han coloreado según la variable objetivo, efecto
 (*Improve,Worsen, No effect*). En cada cuadrícula hemos enfrentado dos
 componentes principales para ver si se distribuyen de manera diferentes.
+
 Esto lo hemos realizado con objetivo de ver si encontramos patrones
 entre los puntos de distintos colores puesto que si determinadas
 categorías tienden a centrarse en regiones diferentes podría significar
 que hay datos asociados a la variable objetivo. Sin embargo, como
 podemos observar, los datos aparecen entremezclados en la parte central
 de los gráficos por lo que estas componentes principales no permiten
-distinguir claramente los grupos según los efectos
+distinguir claramente los grupos según los efectos.
 
 En conclusión, al obtener estos resultados no tendría mucho sentido
 aplicar el PCA sobre nuestro conjunto de datos puesto que solo para
@@ -328,10 +329,12 @@ principales, por lo que no existiría una reducción significativa de la
 dimensionalidad, pudiendo apoyar esta afirmación con lo obtenido en el
 diagrama. Este problema puede haber venido dado por el gran número de
 variables dummy (las relacionadas con genero favorito y plataforma)
-puesto que nos generan muchas variables nuevas que nos pueden
-influenciar el resultado. Como solución para este problema vamos a
-aplicar el escalado multidimensional (MDS) ya que este nos permitirá
-trabajar con variables de todos los tipos.
+puesto que nos generan muchas variables nuevas con poca densidad que nos
+pueden influenciar el resultado.
+
+Como solución para este problema vamos a aplicar el escalado
+multidimensional (MDS) ya que este nos permitirá trabajar con variables
+de todos los tipos.
 
 Utilizaremos la distancia de Gower para poder trabajar con las variables
 no numéricas y calcular disimilitudes entre observaciones
@@ -484,7 +487,12 @@ plot_ly(
 
 
 ```
-Tras analizar estas dimensiones y sus porcentajes acumulados observamos que para conseguir mayor información sería necesario un alto número de dimensiones en cuyo caso no existiría una reducción especialmente buena, por lo que posiblemente sea más adecuado mantener las variables originales.
+
+Tras analizar estas dimensiones y sus porcentajes acumulados observamos
+que para conseguir mayor información sería necesario un alto número de
+dimensiones en cuyo caso no existiría una reducción especialmente buena,
+por lo que posiblemente sea más adecuado mantener las variables
+originales.
 
 ```{r}
 
@@ -533,16 +541,11 @@ ggplot(tabla_acumulada, aes(x = Porcentaje, y = Dimensiones)) +
 
 ```
 
+## Clustering
 
-
-
-
-
-
-## Clustering 
-Tras haber tenido en cuenta los resultados del PCA y MDS, teniendo en cuenta que
-no nos ha interesado reducir la dimensionalidad, vamos a ver si nos interesa hacer
-clustering ya sea jerárquico o no jerárquico. 
+Tras los resultados del PCA y MDS, teniendo en cuenta que no nos ha
+interesado reducir la dimensionalidad, vamos a ver si nos interesa hacer
+clustering ya sea jerárquico o no jerárquico.
 
 ```{r, include=FALSE}
 library(dplyr)
@@ -577,11 +580,12 @@ colSums(is.na(datos_train_cluster))
 sapply(datos_train_cluster, class)
 
 ```
-####Clustering no Jerarquico 
-Empezamos con métodos no jerárquicos. 
-##### k-medias
-Teniendo los datos preparados para poder aplicar clustering, procedemos a utilizar 
-las k-medias como primer acercamiento a un clustering no jerárquico.
+
+### Clustering no Jerarquico 
+
+Empezamos con métodos no jerárquicos. Teniendo los datos preparados para
+poder aplicar clustering, procedemos a utilizar las k-medias como primer
+acercamiento a un clustering no jerárquico.
 
 ```{r}
 library(tidyverse)  #  manipilación de datos
@@ -614,16 +618,20 @@ datos_dummy_cluster_escalados <- datos_dummy_cluster %>%
   mutate(across(where(is.numeric) & !c(efectos_num), ~ as.numeric(scale(.x))))
 
 ```
-Por lo visto en el eda, quizá parte de la información la tenía el genero favorito 
-pero no nos aportaba especial confianza. Vamos a realizar las k-means, a los datos
-que no tienen en cuenta el género favorito y teniendolo en cuenta. Al ser el género
-favorito una variable categórica sin orden alguno para ello, generamos variables dummy. 
-Lo malo de realizar esta accsión es el aumento de la dimensionalidad de nuestros datos, 
-es por ello que compararemos que clustering nos resulta más interpretable. 
 
-Empezamos calculando las distnacias Euclideas de nuestros datos escalados.
-Aquí no utilizamos, la matriz de distancias ya que por la cantidad de observaciones
-nos sale una matriz que no podemos interpretar a simple vista. 
+Por lo visto en el eda, quizá parte de la información la tenía el genero
+favorito pero no nos aportaba especial confianza. Vamos a realizar las
+k-means, a los datos que no tienen en cuenta el género favorito y
+teniendolo en cuenta. Al ser el género favorito una variable categórica
+sin orden alguno para ello, generamos variables dummy. Lo malo de
+realizar esta accsión es el aumento de la dimensionalidad de nuestros
+datos, es por ello que compararemos que clustering nos resulta más
+interpretable.
+
+Empezamos calculando las distnacias Euclideas de nuestros datos
+escalados. Aquí no utilizamos, la matriz de distancias ya que por la
+cantidad de observaciones nos sale una matriz que no podemos interpretar
+a simple vista.
 
 ```{r}
 datos_dummy_cluster_num <- datos_dummy_cluster_escalados %>% 
@@ -637,6 +645,7 @@ datos_train_cluster_num <- datos_train_cluster_escalados %>%
 distance <- get_dist(datos_train_cluster_num)
 fviz_dist(distance, gradient = list(low = "#00AFBB", mid = "white", high = "#FC4E07"))
 ```
+
 ```{r}
 library(NbClust)
 library(factoextra)
@@ -666,7 +675,6 @@ plot(1:k.max, wss,
      ylab="Total within-clusters sum of squares")
 ```
 
-
 ```{r}
 #Estudio del número óptimo de clústeres (Sin dummies)
 set.seed(123)
@@ -693,7 +701,6 @@ k3 <- kmeans(datos_train_cluster_num, centers = 3, nstart = 50, iter.max = 50)
 k3$size
 ```
 
-
 ```{r}
 #Estudio del número óptimo de clústeres (con dummies)
 set.seed(123)
@@ -719,12 +726,3 @@ set.seed(5865)
 k3 <- kmeans(datos_dummy_cluster_num, centers = 3, nstart = 50, iter.max = 50)
 k3$size
 ```
-
-
-
-
-
-
-
-
-
