@@ -161,8 +161,11 @@ respectivamente.
 
 **Variables frecuencia:** en las distintas variables de frecuencia de
 escucha aparecen cuatro categorías según el ritmo en en cada encuestado
-ha escuchado música. En este caso, se utilizarán los valores numéricos 1
-para "never", 2 para "rarely", 3 para "sometimes" y 4 para "always".
+ha escuchado música. En este caso, se utilizarán los valores numéricos 0
+para "never", 1 para "rarely", 3 para "sometimes" y 5 para "very frequently".
+
+--Justificación de la transformación--
+Nuestras variables categóricas tienen un orden de más a menos, por lo que partimos de que si tiene un sentido de que haya categorias relacionadas a números mayores. Aun así, somos conscientes de que asignarles valores a las categorias hace que les demos una interpretación de forma indirecta (Por ejemplo si asignamos el valor 2 a una categoría a y el valor 4 a una categoría b, estamos diciendo de forma indirecta y por así decirlo de que ser de la categoría b es el doble que ser de la categoría a). Por ello hemos visto adecuado asignar los siguientes valores: Never--0, pues como implica no escuchar nunca un género es adecuado pues si las siguientes categorias tienen otro números positivos realmente aunque hay una distancia no hay una relación de multiplicidad pues por mucho que multipliques 0 sigue siendo 0. Luego respecto a las otras tres categorias --> rarely, sometimes y very frequently , consideramos que tienen una distancia equitativa entre ellas y por ello les asignamos los valores 1, 3 y 5 respectivamente.
 
 ```{r, include=FALSE}
 # Modificamos la variable genero_fav
@@ -557,12 +560,6 @@ datos_train_cluster <- datos_train_imp %>%
     ~ ifelse(as.character(.x) == "Yes", 1, 0)
   )) %>%
   
-  # 2. Convertir las 16 frecuencias (ya son factores ordenados) a escala 0 a 3
-  mutate(across(
-    starts_with("f_"),
-    ~ as.numeric(.x) - 1
-  )) %>%
-  
   # 3. (Opcional) Convertir 'efectos' a escala numérica (-1, 0, 1)
   mutate(
     efectos_num = case_when(
@@ -572,6 +569,19 @@ datos_train_cluster <- datos_train_imp %>%
       TRUE ~ NA_real_
     )
   )
+  
+   #Modificamos a variable numerica las variables frecuencia
+ datos_train_cluster <- datos_train_cluster %>%
+  mutate(across(
+    starts_with("f_"),
+    ~ case_when(
+      tolower(as.character(.x)) == "never" ~ 0,
+      tolower(as.character(.x)) == "rarely" ~ 1,
+      tolower(as.character(.x)) == "sometimes" ~ 3,
+      tolower(as.character(.x)) == "very frequently" ~ 5,
+      TRUE ~ NA_real_
+    )
+  ))
 
 # Verificar que las variables transformadas sean numéricas y sin NAs
 str(datos_train_cluster)
@@ -579,13 +589,15 @@ colSums(is.na(datos_train_cluster))
 # Comprobar el tipo de cada variable
 sapply(datos_train_cluster, class)
 
+
 ```
 
-### Clustering no Jerarquico 
 
+### Clustering no Jerarquico 
 Empezamos con métodos no jerárquicos. Teniendo los datos preparados para
 poder aplicar clustering, procedemos a utilizar las k-medias como primer
 acercamiento a un clustering no jerárquico.
+####K-means
 
 ```{r}
 library(tidyverse)  #  manipilación de datos
@@ -607,7 +619,7 @@ generos <- generos %>%
 datos_dummy_cluster <- cbind(
   datos_train_cluster %>% select(-genero_fav),
   generos
-)
+) 
 head(datos_dummy_cluster)
 
 # 3. Escalamos ambos conjuntos excluyendo factores y efectos_num
@@ -703,6 +715,8 @@ k3$size
 
 ```{r}
 #Estudio del número óptimo de clústeres (con dummies)
+dim(datos_dummy_cluster_num)
+head(datos_dummy_cluster_num)
 set.seed(123)
 nb <- NbClust(datos_dummy_cluster_num, distance = "euclidean", 
               min.nc = 2, max.nc = 10, method = "kmeans")
@@ -726,3 +740,8 @@ set.seed(5865)
 k3 <- kmeans(datos_dummy_cluster_num, centers = 3, nstart = 50, iter.max = 50)
 k3$size
 ```
+En el primer Cluster, el gráfico del codo no tiene buena pinta y vemos que no nos compensa hacer un cluster con las variables tomadas siguiendo el método de las k-means con la distancia euclidea. Esto se debe a la suavidad que hay en el gráfico del codo. 
+
+Para el cluster con dummy, nos ha salido que la matriz no es invertible por lo que vemos que esta táctica no nos será util. 
+
+Vamos 
