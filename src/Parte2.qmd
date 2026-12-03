@@ -206,10 +206,10 @@ datos_pca <- datos_pca %>%
   mutate(across(
     starts_with("f_"),
     ~ case_when(
-      tolower(as.character(.x)) == "never" ~ 1,
-      tolower(as.character(.x)) == "rarely" ~ 2,
+      tolower(as.character(.x)) == "never" ~ 0,
+      tolower(as.character(.x)) == "rarely" ~ 1,
       tolower(as.character(.x)) == "sometimes" ~ 3,
-      tolower(as.character(.x)) == "very frequently" ~ 4,
+      tolower(as.character(.x)) == "very frequently" ~ 5,
       TRUE ~ NA_real_
     )
   ))
@@ -326,9 +326,7 @@ de los gráficos por lo que estas componentes principales no permiten
 distinguir claramente los grupos según los efectos.
 
 En conclusión, al obtener estos resultados no tendría mucho sentido
-aplicar el PCA sobre nuestro conjunto de datos puesto que solo para
-obtener un 50% de la información necesitaríamos 11 componentes
-principales, por lo que no existiría una reducción significativa de la
+aplicar el PCA sobre nuestro conjunto de datos puesto que no se observan unos patrones visuales claros,y necesitaríamos 11 componentes principales solo para obtener un 50% de la información, por lo que no existiría una reducción significativa de la
 dimensionalidad, pudiendo apoyar esta afirmación con lo obtenido en el
 diagrama. Este problema puede haber venido dado por el gran número de
 variables dummy (las relacionadas con genero favorito y plataforma)
@@ -418,8 +416,20 @@ knitr::kable(
   caption = "Autovalores y porcentajes de todas las dimensiones positivas"
 )
 ```
+```{r}
+#PREGUNTAR A CARMEN
 
-Observamos que todos estos autovalores son positivos y que van
+# Número de autovalores positivos
+sum(mds$eig > 0)
+
+# Número de autovalores negativos
+sum(mds$eig < 0)
+
+# Peso relativo de los autovalores negativos respecto a la suma de los valores absolutos
+sum(abs(mds$eig[mds$eig < 0])) /
+  sum(abs(mds$eig))
+```
+Para calcular los porcentajes acumulados se han seleccionado únicamente los autovalores positivos, que van
 decreciendo, esto significa que las primeras dimensiones tienen una
 mayor importancia en la representación de disimilitudes. Al analizar los
 autovalores en mayor profundidad observamos que la primera dimensión
@@ -493,8 +503,7 @@ plot_ly(
 
 Tras analizar estas dimensiones y sus porcentajes acumulados observamos
 que para conseguir mayor información sería necesario un alto número de
-dimensiones en cuyo caso no existiría una reducción especialmente buena,
-por lo que posiblemente sea más adecuado mantener las variables
+dimensiones en cuyo caso no existiría una reducción especialmente buena. Además, una reducción excesiva de las dimensiones podría implicar una pérdida considerable de la información, por lo que posiblemente sea más adecuado mantener las variables
 originales.
 
 ```{r}
@@ -542,6 +551,278 @@ ggplot(tabla_acumulada, aes(x = Porcentaje, y = Dimensiones)) +
   )
 
 
+```
+
+Realizaremos a continuación el escalado multidimensional exclusivamente sobre las frecuencias de escucha de los géneros, utilizando de nuevo la distancia de Gower, buscando identificar posibles patrones en el consumo de música y descubrir si existen perfiles de oyentes con preferencias similares. Primeramente tomamos únicamente las variables frecuencia,
+
+```{r}
+# Seleccionamos únicamente las frecuencias musicales
+datos_mds_frec <- datos_train_imp %>%
+  select(starts_with("f_"))
+
+# Comprobamos las variables seleccionadas
+colnames(datos_mds_frec)
+
+# Comprobamos que son factores ordinales
+sapply(datos_mds_frec, is.ordered)
+
+# Comprobamos los valores ausentes
+colSums(is.na(datos_mds_frec))
+```
+
+Calculamos las distancias de Gower
+```{r}
+# Calculamos la matriz de disimilitudes de Gower
+d_frec <- daisy(
+  datos_mds_frec,
+  metric = "gower"
+)
+
+# Mostramos un fragmento de la matriz
+round(as.matrix(d_frec)[1:5, 1:5], 2)
+```
+Cuanto más cercanos a cero los valores de la matriz más similares serán sus hábitos de escucha musical, sin embargo, con los resultados obtenidos no se puede afirmar todavía que existan agrupaciones musicales diferenciadas. a continuación, aplicamos MDS, tomando inicialmente 10 dimensiones
+```{r}
+# Aplicamos el escalamiento multidimensional
+mds_frec <- cmdscale(
+  d_frec,
+  k = 10,
+  eig = TRUE
+)
+
+# Mostramos los primeros autovalores
+head(mds_frec$eig, 20)
+
+# Extraemos las coordenadas
+coord_frec <- as.data.frame(mds_frec$points)
+
+# Nombramos las dimensiones
+colnames(coord_frec) <- paste0(
+  "Dim", 1:ncol(coord_frec)
+)
+
+head(coord_frec)
+
+# Seleccionamos todos los autovalores positivos
+eig_positivos_frec <- mds_frec$eig[mds_frec$eig > 0]
+
+# Calculamos los porcentajes
+porcentaje_frec <- eig_positivos_frec /
+  sum(eig_positivos_frec) * 100
+
+# Creamos la tabla
+tabla_frec <- data.frame(
+  Dimension = seq_along(eig_positivos_frec),
+  Autovalor = eig_positivos_frec,
+  Porcentaje = porcentaje_frec,
+  Porcentaje_acumulado = cumsum(porcentaje_frec)
+)
+
+# Mostramos las primeras 16 dimensiones
+knitr::kable(
+ tabla_frec,
+  digits = 2,
+  col.names = c(
+    "Dimensión",
+    "Autovalor",
+    "Porcentaje (%)",
+    "Porcentaje acumulado (%)"
+  ),
+  caption = "Autovalores y porcentajes de todas las dimensiones positivas"
+)
+```
+Habiendo aplicado MDS exclusivamente sobre las frecuencias musicales encontramos mejores resultados para superar el 50%, siendo necesarias 6 dimensiones. Aplicamos de nuevo el método del codo,
+
+```{r}
+
+# Seleccionamos las primeras 30 dimensiones
+datos_codo_frec <- head(tabla_frec, 89)
+
+# Representamos el método del codo
+plot_ly(
+  data = datos_codo_frec,
+  x = ~Dimension,
+  y = ~Autovalor,
+  type = "scatter",
+  mode = "lines+markers",
+  line = list(color = "steelblue", width = 2),
+  marker = list(color = "steelblue", size = 5),
+  text = ~paste(
+    "Dimensión:", Dimension,
+    "<br>Autovalor:", round(Autovalor, 2),
+    "<br>Porcentaje:", round(Porcentaje, 2), "%",
+    "<br>Porcentaje acumulado:",
+    round(Porcentaje_acumulado, 2), "%"
+  ),
+  hoverinfo = "text"
+) %>%
+  layout(
+    title = "Método del codo del MDS de frecuencias musicales",
+    xaxis = list(
+      title = "Dimensiones",
+      dtick = 5
+    ),
+    yaxis = list(title = "Autovalores")
+  ) %>%
+  config(
+    displayModeBar = FALSE,
+    staticPlot = FALSE,
+    scrollZoom = FALSE
+  )
+```
+Observamos una disminución significante en los autovalores de las cinco primeras dimensiones, estabilizándose a partir de la sexta dimensión, aunque no existe un codo completamente definido y la información sigue estando bastante dispersa entre las distintas dimensiones
+
+```{r}
+
+# Añadimos la información de cada individuo
+coord_frec$Individuo <- seq_len(nrow(coord_frec))
+coord_frec$genero_fav <- datos_train_imp$genero_fav
+
+# Añadimos las frecuencias musicales
+coord_frec <- bind_cols(
+  coord_frec,
+  datos_mds_frec
+)
+
+# Generamos la información interactiva
+coord_frec$info <- paste0(
+  "<b>Individuo: </b>", coord_frec$Individuo,
+  "<br>Género favorito: ", coord_frec$genero_fav,
+  "<br>Dimensión 1: ", round(coord_frec$Dim1, 3),
+  "<br>Dimensión 2: ", round(coord_frec$Dim2, 3)
+)
+
+# Incorporamos las frecuencias de cada género
+for (variable in names(datos_mds_frec)) {
+  coord_frec$info <- paste0(
+    coord_frec$info,
+    "<br>", variable, ": ", coord_frec[[variable]]
+  )
+}
+
+# Creamos el gráfico
+grafico_frec <- ggplot(
+  coord_frec,
+  aes(x = Dim1, y = Dim2, text = info)
+) +
+  geom_point(
+    color = "#269B82",
+    alpha = 0.6,
+    size = 2
+  ) +
+  labs(
+    title = "MDS de frecuencias musicales",
+    x = "Dimensión 1",
+    y = "Dimensión 2"
+  ) +
+  theme_minimal()
+
+# Convertimos el gráfico en interactivo
+ggplotly(grafico_frec, tooltip = "text") %>%
+  config(
+    displayModeBar = FALSE,
+    staticPlot = FALSE,
+    scrollZoom = FALSE
+  )
+
+
+# Añadimos el género favorito
+coord_frec$genero_fav <- datos_train_imp$genero_fav
+
+# Creamos el gráfico
+grafico_fav <- ggplot(
+  coord_frec,
+  aes(
+    x = Dim1,
+    y = Dim2,
+    color = genero_fav,
+    text = info
+  )
+) +
+  geom_point(alpha = 0.7, size = 2) +
+  labs(
+    title = "MDS según el género musical favorito",
+    x = "Dimensión 1",
+    y = "Dimensión 2",
+    color = "Género favorito"
+  ) +
+  theme_minimal()
+
+# Convertimos el gráfico en interactivo
+ggplotly(grafico_fav, tooltip = "text") %>%
+  config(
+    displayModeBar = FALSE,
+    staticPlot = FALSE,
+  
+    scrollZoom = FALSE
+  )
+```
+Hemos representado gráficamente dos de las dimensiones obtenidas en el MDS. En la primera se muestra la aplicación a las frecuencias musicales, pero se observa un conjuntos de puntos con mayor concentración en la zona central pero sin agrupaciones claramente diferenciadas. Por otro lado, en el segundo gráfico se ha incorporado el género de música favorito para diferencias a los individuos por colores, apreciando un considerable solapamiento entre las distintas categorías aunque se pueden apreciar algunos géneros que aparecen más cercanos como el Rock y el Metal no existe un patrón claro. Esto podría indicar que el género de música no determina patrones en los individuos. No obstante, al estar representando dos dimensiones que representan entorno al 28% no podemos determinar todavía que no existan patrones.
+
+Como todavía no sabemos con certeza que exista algún patrón, vamos a analizar qué géneros musicales están asociadas a las seis primeras dimensiones, que acumulan el 51%. Para ello aplicaremos la correlación de Spearman entre las frecuencias de escucha de los distintos géneros y las coordenadas de los individuos en cada dimensión, que nos medirá si cuando aumenta una variable, la otra tiende a aumentar o a disminuir, permitiéndonos relacionar las variables originales con las nuevas dimensiones. A partir de la tabla obtenida observamos algunos valores elevados remarcados en negro, esto significará por ejemplo en la dimensión 1 -con Hip Hop con 0.76, R&B con 0.75 y Rap con 0.7- nos indicará que los individuos con valores elevados en la dimensión 1 tenderán a escuchar con mayor frecuencia estos tres géneros. Por otro lado, los individuos con valores elevados en la dimensión 2 tienden a escuchar con mayore frecuencia Metal (0.77), Rock (0.75), Folk (0.64). Se ha utilizado esta correlación debido al carácter ordinal de las variables frecuencia
+
+
+PREGUNTAR A CARMEN: ¿A PARTIR DE QUE VALORES LA CORRELACION DE SPEARMAN ES SIGNIFICATIVA?
+```{r}
+# Calculamos la correlación de Spearman
+# entre cada frecuencia y las primeras dimensiones
+# Destacamos en negrita las correlaciones fuertes
+tabla_cor <- as.data.frame(cor_frec)
+
+tabla_cor[] <- lapply(tabla_cor, function(x) {
+  ifelse(
+    abs(x) >= 0.60,
+    paste0("<b>", sprintf("%.2f", x), "</b>"),
+    sprintf("%.2f", x)
+  )
+})
+
+# Mostramos la tabla
+knitr::kable(
+  tabla_cor,
+  format = "html",
+  escape = FALSE,
+  align = "c",
+  caption = "Correlaciones de Spearman"
+)
+
+
+#Representación mediante un mapa de calor
+cor_frec_df <- as.data.frame(cor_frec)
+
+cor_frec_df$Genero <- rownames(cor_frec_df)
+
+cor_frec_largo <- cor_frec_df %>%
+  pivot_longer(
+    cols = starts_with("Dim"),
+    names_to = "Dimension",
+    values_to = "Correlacion"
+  )
+
+ggplot(cor_frec_largo, aes(
+  x = Dimension,
+  y = Genero,
+  fill = Correlacion
+)) +
+  geom_tile(color = "white") +
+  geom_text(
+    aes(label = round(Correlacion, 2)),
+    size = 3
+  ) +
+  scale_fill_gradient2(
+    low = "#2166AC",
+    mid = "white",
+    high = "#B2182B",
+    midpoint = 0,
+    limits = c(-1, 1)
+  ) +
+  labs(
+    title = "Relación entre géneros musicales y dimensiones",
+    x = "Dimensiones del MDS",
+    y = "Género musical",
+    fill = "Spearman"
+  ) +
+  theme_minimal()
 ```
 
 ## Clustering
