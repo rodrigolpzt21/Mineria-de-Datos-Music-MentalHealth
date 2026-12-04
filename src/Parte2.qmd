@@ -148,11 +148,11 @@ explicaremos como se han alterado cada variable.
 **genero_fav, plataforma:** hemos generado variables dummy, es decir,
 variables numéricas que sirven para representar las categóricas. En este
 caso utilizamos la secuencia 0 y 1, en el caso de género favorito se
-generarán nuevas variables (columnas) que representen cada género de
-música y en cada fila aparecerá 1 ó 0 dependiendo de si en el género
-favorito de ese encuestado o no respectivamente. Por oto lado, en la
-variable plataforma seguiremos un patrón similar solo que 1 representa
-si escucha en esa plataforma y 0 si no.
+generarán nuevas variables que representen cada género de música y en
+cada fila aparecerá 1 ó 0 dependiendo de si en el género favorito de ese
+encuestado o no respectivamente. Por oto lado, en la variable plataforma
+seguiremos un patrón similar solo que 1 representa si escucha en esa
+plataforma y 0 si no.
 
 **trabajando,instrumentisra,musico,explorador,extranjero:** en el caso
 de estas cinco variables, tenemos un claro ejemplo de binariedad ya que
@@ -162,10 +162,24 @@ respectivamente.
 **Variables frecuencia:** en las distintas variables de frecuencia de
 escucha aparecen cuatro categorías según el ritmo en en cada encuestado
 ha escuchado música. En este caso, se utilizarán los valores numéricos 0
-para "never", 1 para "rarely", 3 para "sometimes" y 5 para "very frequently".
+para "never", 1 para "rarely", 3 para "sometimes" y 5 para "very
+frequently".
 
---Justificación de la transformación--
-Nuestras variables categóricas tienen un orden de más a menos, por lo que partimos de que si tiene un sentido de que haya categorias relacionadas a números mayores. Aun así, somos conscientes de que asignarles valores a las categorias hace que les demos una interpretación de forma indirecta (Por ejemplo si asignamos el valor 2 a una categoría a y el valor 4 a una categoría b, estamos diciendo de forma indirecta y por así decirlo de que ser de la categoría b es el doble que ser de la categoría a). Por ello hemos visto adecuado asignar los siguientes valores: Never--0, pues como implica no escuchar nunca un género es adecuado pues si las siguientes categorias tienen otro números positivos realmente aunque hay una distancia no hay una relación de multiplicidad pues por mucho que multipliques 0 sigue siendo 0. Luego respecto a las otras tres categorias --> rarely, sometimes y very frequently , consideramos que tienen una distancia equitativa entre ellas y por ello les asignamos los valores 1, 3 y 5 respectivamente.
+Nuestras variables categóricas tienen un orden de más a menos, por lo
+que partimos de que sí tiene un sentido de que haya categorías
+relacionadas a números mayores. Aun así, somos conscientes de que
+asignarles valores a las categorias hace que les demos una
+interpretación de forma indirecta. (Por ejemplo si asignamos el valor 2
+a una categoría A y el valor 4 a una categoría B, estamos diciendo de
+forma indirecta y por así decirlo de que ser de la categoría B es el
+doble que ser de la categoría A). Por ello hemos visto adecuado asignar
+los siguientes valores: Never es 0, como implica no escuchar nunca un
+género es adecuado ya que si las siguientes categorías tienen otros
+números positivos realmente aunque hay una distancia no hay una relación
+de multiplicidad pues por mucho que multipliques 0 sigue siendo 0. Luego
+respecto a las otras tres categorias rarely, sometimes y very frequently
+, consideramos que tienen una distancia equitativa entre ellas y por
+ello les asignamos los valores 1, 3 y 5 respectivamente.
 
 ```{r, include=FALSE}
 # Modificamos la variable genero_fav
@@ -190,7 +204,7 @@ datos_pca <- datos_pca %>%
   select(-plataforma) %>%
   bind_cols(plataformas)
 
-#Modificamos a variables binarias trabajando,instrumentisra,musico,explorador,extranjero
+#Modificamos las variables binarias trabajando,instrumentisra,musico,explorador,extranjero
 datos_pca <- datos_pca %>%
   mutate(across(
     c(trabajando, instrumentista, musico, explorador, extranjero),
@@ -224,7 +238,7 @@ objetivo (efectos) ya que el PCA es una técnica no supervisada y no
 utiliza la variable respuesta. También centramos las variables y las
 estandarizamos para que variables en distintas escalas no salgan
 dominantes por su magnitud. Calculamos la varianza explicada por cada
-componente principal y el porcentaje acumulado para evaluar cuanta
+componente principal y el porcentaje acumulado para evaluar cuánta
 infromación recoge cada dimensión.
 
 ```{r}
@@ -267,13 +281,16 @@ El diagrama de barras nos ha servido para poder visualizar la varianza
 que aporta cada componente principal, apareciendo en el eje horizontal
 las 47 dimensiones (componentes principales) obtenidas, y en el eje
 vertical el porcentaje de varianza explicada por cada componente de
-forma individual. Además, la tabla generada nos irá mostrando la
-varianza acumulada obtenida. Se ve que la primera dimensión recoge el
-mayor porcentaje (en torno al 9%) descendiendo gradualmente a lo largo
-del resto de dimensiones hasta llegar a 0% en las últimas. Al avanzar de
-forma escalonada de la dimensión 11 en adelante, donde ya se supera el
-50% acumulado, se necesitan bastantes dimensiones para acumular un
-porcentaje alto de varianza total.
+forma individual.
+
+Además, la tabla generada nos irá mostrando la varianza acumulada
+obtenida. Se ve que la primera dimensión recoge el mayor porcentaje (en
+torno al 9%) descendiendo gradualmente a lo largo del resto de
+dimensiones hasta llegar a 0% en las últimas.
+
+Avanza de forma escalonada de la dimensión 11 en adelante, donde ya se
+supera el 50% acumulado, poe lo que se necesitan bastantes dimensiones
+para acumular un porcentaje alto de varianza total.
 
 ```{r}
 # Asignamos un color a cada categoría
@@ -310,12 +327,13 @@ legend(
 
 ```
 
-En el diagrama de dispersión hemos tomado una muestra de todas las
-componentes principales que habíamos obtenido, en concreto 5 componentes
-principales donde cada punto representa una observación de nuestro
-conjunto de datos y se han coloreado según la variable objetivo, efecto
-(*Improve,Worsen, No effect*). En cada cuadrícula hemos enfrentado dos
-componentes principales para ver si se distribuyen de manera diferentes.
+De las 47 componentes principales obtenidas en el PCA, hemos
+seleccionado las 5 primeras para representarlas en una matriz de
+diagramas de dispersión, donde cada punto representa una observación de
+nuestro conjunto de datos y se han coloreado según la variable objetivo,
+efecto (*Improve,Worsen, No effect*). En cada cuadrícula hemos
+enfrentado dos componentes principales para ver si se distribuyen de
+manera diferentes.
 
 Esto lo hemos realizado con objetivo de ver si encontramos patrones
 entre los puntos de distintos colores puesto que si determinadas
@@ -326,19 +344,22 @@ de los gráficos por lo que estas componentes principales no permiten
 distinguir claramente los grupos según los efectos.
 
 En conclusión, al obtener estos resultados no tendría mucho sentido
-aplicar el PCA sobre nuestro conjunto de datos puesto que no se observan unos patrones visuales claros,y necesitaríamos 11 componentes principales solo para obtener un 50% de la información, por lo que no existiría una reducción significativa de la
-dimensionalidad, pudiendo apoyar esta afirmación con lo obtenido en el
-diagrama. Este problema puede haber venido dado por el gran número de
-variables dummy (las relacionadas con genero favorito y plataforma)
-puesto que nos generan muchas variables nuevas con poca densidad que nos
-pueden influenciar el resultado.
+aplicar el PCA sobre nuestro conjunto de datos puesto que no se observan
+unos patrones visuales claros,y necesitaríamos 11 componentes
+principales solo para obtener un 50% de la información, por lo que no
+existiría una reducción significativa de la dimensionalidad, pudiendo
+apoyar esta afirmación con lo obtenido en el diagrama. Este problema
+puede haber venido dado por el gran número de variables dummy (las
+relacionadas con genero favorito y plataforma) puesto que nos generan
+muchas variables nuevas con poca densidad que nos pueden influenciar el
+resultado.
 
 Como solución para este problema vamos a aplicar el escalado
-multidimensional (MDS) ya que este nos permitirá trabajar con variables
-de todos los tipos.
+multidimensional (MDS) ya que este nos permitirá trabajar también con
+las variables categóricas
 
 Utilizaremos la distancia de Gower para poder trabajar con las variables
-no numéricas y calcular disimilitudes entre observaciones
+no numéricas y calcular similitudes entre observaciones.
 
 ```{r, include=FALSE}
 # Seleccionamos todas las variables explicativas
@@ -349,10 +370,10 @@ datos_mds <- datos_train_imp %>%
 sapply(datos_mds, class)
 ```
 
-En la preparación de los datos observamos que podemos conservar la
-naturaleza de cada variable. A continuación, calculamos la matriz de
-disimilitudes de Gower, en ella un valor próximo a 0 indica que las
-observaciones son muy similares y 1 en el caso contrario.
+De esta forma podemos conservar la naturaleza de cada variable. A
+continuación, calculamos la matriz de disimilitudes de Gower, en ella un
+valor próximo a 0 indica que las observaciones son muy similares y 1 en
+el caso contrario.
 
 ```{r}
 # Calculamos las distancias de Gower con las 736 observaciones
@@ -366,7 +387,8 @@ round(as.matrix(d)[1:5, 1:5], 2)
 ```
 
 Podemos observar que los valores son más cercanos a 0 por lo que serán
-bastante semejantes. Ahora calculamos los autovalores de la matriz
+bastante semejantes. Ahora calculamos los autovalores de la matriz para
+decidir cuántas dimensiones conservar.
 
 ```{r}
 # Aplicamos el MDS con 20 dimensiones
@@ -416,6 +438,7 @@ knitr::kable(
   caption = "Autovalores y porcentajes de todas las dimensiones positivas"
 )
 ```
+
 ```{r}
 #PREGUNTAR A CARMEN
 
@@ -429,16 +452,17 @@ sum(mds$eig < 0)
 sum(abs(mds$eig[mds$eig < 0])) /
   sum(abs(mds$eig))
 ```
-Para calcular los porcentajes acumulados se han seleccionado únicamente los autovalores positivos, que van
-decreciendo, esto significa que las primeras dimensiones tienen una
-mayor importancia en la representación de disimilitudes. Al analizar los
-autovalores en mayor profundidad observamos que la primera dimensión
-representa un 11.69%, con dos dimensiones 8.03% obteniendo 19.72% total.
-Por tanto, observamos que la estructura de disimilitudes está bastante
-repartida entre varias dimensiones. Aplicando como vemos a continuación,
-el método del codo, observamos en la primera gráfica que el codo a
-partir del cual la gráfica se estabiliza sería en la dimensión 5 ó 6,
-representando un 36.56% ó 40.85%.
+
+Para calcular los porcentajes acumulados se han seleccionado únicamente
+los autovalores positivos, que van decreciendo, esto significa que las
+primeras dimensiones tienen una mayor importancia en la representación
+de disimilitudes. Al analizar los autovalores en mayor profundidad
+observamos que la primera dimensión representa un 11.69%, la segunda
+dimensión un 8.03% obteniendo 19.72% total.
+
+Aplicamos el método del codo y observamos en la primera gráfica que el
+codo a partir del cual la gráfica se estabiliza sería en la dimensión 5
+ó 6, representando un 36.56% ó 40.85%.
 
 ```{r}
 plot_ly(
@@ -503,8 +527,10 @@ plot_ly(
 
 Tras analizar estas dimensiones y sus porcentajes acumulados observamos
 que para conseguir mayor información sería necesario un alto número de
-dimensiones en cuyo caso no existiría una reducción especialmente buena. Además, una reducción excesiva de las dimensiones podría implicar una pérdida considerable de la información, por lo que posiblemente sea más adecuado mantener las variables
-originales.
+dimensiones en cuyo caso no existiría una reducción especialmente buena.
+Además, una reducción excesiva de las dimensiones podría implicar una
+pérdida considerable de la información, por lo que posiblemente sea más
+adecuado mantener las variables originales.
 
 ```{r}
 
@@ -553,7 +579,11 @@ ggplot(tabla_acumulada, aes(x = Porcentaje, y = Dimensiones)) +
 
 ```
 
-Realizaremos a continuación el escalado multidimensional exclusivamente sobre las frecuencias de escucha de los géneros, utilizando de nuevo la distancia de Gower, buscando identificar posibles patrones en el consumo de música y descubrir si existen perfiles de oyentes con preferencias similares. Primeramente tomamos únicamente las variables frecuencia,
+Realizaremos a continuación el escalado multidimensional exclusivamente
+sobre las frecuencias de escucha de los géneros, utilizando de nuevo la
+distancia de Gower, buscando identificar posibles patrones en el consumo
+de música y descubrir si existen perfiles de oyentes con preferencias
+similares. Primeramente tomamos únicamente las variables de frecuencia.
 
 ```{r}
 # Seleccionamos únicamente las frecuencias musicales
@@ -570,7 +600,8 @@ sapply(datos_mds_frec, is.ordered)
 colSums(is.na(datos_mds_frec))
 ```
 
-Calculamos las distancias de Gower
+Calculamos las distancias de Gower.
+
 ```{r}
 # Calculamos la matriz de disimilitudes de Gower
 d_frec <- daisy(
@@ -581,7 +612,13 @@ d_frec <- daisy(
 # Mostramos un fragmento de la matriz
 round(as.matrix(d_frec)[1:5, 1:5], 2)
 ```
-Cuanto más cercanos a cero los valores de la matriz más similares serán sus hábitos de escucha musical, sin embargo, con los resultados obtenidos no se puede afirmar todavía que existan agrupaciones musicales diferenciadas. a continuación, aplicamos MDS, tomando inicialmente 10 dimensiones
+
+Cuanto más cercanos a cero los valores de la matriz más similares serán
+sus hábitos de escucha musical, sin embargo, con los resultados
+obtenidos no se puede afirmar todavía que existan agrupaciones musicales
+diferenciadas. a continuación, aplicamos MDS, tomando inicialmente 10
+dimensiones
+
 ```{r}
 # Aplicamos el escalamiento multidimensional
 mds_frec <- cmdscale(
@@ -631,7 +668,10 @@ knitr::kable(
   caption = "Autovalores y porcentajes de todas las dimensiones positivas"
 )
 ```
-Habiendo aplicado MDS exclusivamente sobre las frecuencias musicales encontramos mejores resultados para superar el 50%, siendo necesarias 6 dimensiones. Aplicamos de nuevo el método del codo,
+
+Habiendo aplicado MDS exclusivamente sobre las frecuencias musicales
+encontramos mejores resultados, para superar el 50% son necesarias 6
+dimensiones. Aplicamos de nuevo el método del codo,
 
 ```{r}
 
@@ -670,7 +710,11 @@ plot_ly(
     scrollZoom = FALSE
   )
 ```
-Observamos una disminución significante en los autovalores de las cinco primeras dimensiones, estabilizándose a partir de la sexta dimensión, aunque no existe un codo completamente definido y la información sigue estando bastante dispersa entre las distintas dimensiones
+
+Observamos una disminución significante en los autovalores de las cinco
+primeras dimensiones, estabilizándose a partir de la sexta dimensión,
+aunque no existe un codo completamente definido y la información sigue
+estando bastante dispersa entre las distintas dimensiones
 
 ```{r}
 
@@ -757,17 +801,49 @@ ggplotly(grafico_fav, tooltip = "text") %>%
     scrollZoom = FALSE
   )
 ```
-Hemos representado gráficamente dos de las dimensiones obtenidas en el MDS. En la primera se muestra la aplicación a las frecuencias musicales, pero se observa un conjuntos de puntos con mayor concentración en la zona central pero sin agrupaciones claramente diferenciadas. Por otro lado, en el segundo gráfico se ha incorporado el género de música favorito para diferencias a los individuos por colores, apreciando un considerable solapamiento entre las distintas categorías aunque se pueden apreciar algunos géneros que aparecen más cercanos como el Rock y el Metal no existe un patrón claro. Esto podría indicar que el género de música no determina patrones en los individuos. No obstante, al estar representando dos dimensiones que representan entorno al 28% no podemos determinar todavía que no existan patrones.
 
-Como todavía no sabemos con certeza que exista algún patrón, vamos a analizar qué géneros musicales están asociadas a las seis primeras dimensiones, que acumulan el 51%. Para ello aplicaremos la correlación de Spearman entre las frecuencias de escucha de los distintos géneros y las coordenadas de los individuos en cada dimensión, que nos medirá si cuando aumenta una variable, la otra tiende a aumentar o a disminuir, permitiéndonos relacionar las variables originales con las nuevas dimensiones. A partir de la tabla obtenida observamos algunos valores elevados remarcados en negro, esto significará por ejemplo en la dimensión 1 -con Hip Hop con 0.76, R&B con 0.75 y Rap con 0.7- nos indicará que los individuos con valores elevados en la dimensión 1 tenderán a escuchar con mayor frecuencia estos tres géneros. Por otro lado, los individuos con valores elevados en la dimensión 2 tienden a escuchar con mayore frecuencia Metal (0.77), Rock (0.75), Folk (0.64). Se ha utilizado esta correlación debido al carácter ordinal de las variables frecuencia
+Hemos representado gráficamente dos de las dimensiones obtenidas en el
+MDS. En la primera se muestra la aplicación a las frecuencias musicales,
+pero se observa un conjuntos de puntos con mayor concentración en la
+zona central pero sin agrupaciones claramente diferenciadas.
 
+Por otro lado, en el segundo gráfico se ha incorporado el género de
+música favorito para diferenciar a los individuos por colores,
+apreciando un considerable solapamiento entre las distintas categorías
+aunque se pueden apreciar algunos géneros que aparecen más cercanos como
+el Rock y el Metal no existe un patrón claro. Esto podría indicar que el
+género de música no determina patrones en los individuos. No obstante,
+al estar representando dos dimensiones que representan entorno al 28% no
+podemos determinar todavía que no existan patrones.
 
-PREGUNTAR A CARMEN: ¿A PARTIR DE QUE VALORES LA CORRELACION DE SPEARMAN ES SIGNIFICATIVA?
+Como todavía no sabemos con certeza que exista algún patrón, vamos a
+analizar qué géneros musicales están asociadas a las seis primeras
+dimensiones, que acumulan el 51%. Para ello aplicaremos la correlación
+de Spearman entre las frecuencias de escucha de los distintos géneros y
+las coordenadas de los individuos en cada dimensión, que nos medirá si
+cuando aumenta una variable, la otra tiende a aumentar o a disminuir,
+permitiéndonos relacionar las variables originales con las nuevas
+dimensiones.
+
+A partir de la tabla obtenida observamos algunos valores elevados
+remarcados en negro, esto significará por ejemplo en la dimensión 1 con
+Hip Hop con 0.76, R&B con 0.75 y Rap con 0.7 nos indicará que los
+individuos con valores elevados en la dimensión 1 tenderán a escuchar
+con mayor frecuencia estos tres géneros.
+
+Por otro lado, los individuos con valores elevados en la dimensión 2
+tienden a escuchar con mayor frecuencia Metal (0.77), Rock (0.75), Folk
+(0.64). Se ha utilizado esta correlación debido al carácter ordinal de
+las variables frecuencia.
+
+PREGUNTAR A CARMEN: ¿A PARTIR DE QUE VALORES LA CORRELACION DE SPEARMAN
+ES SIGNIFICATIVA?
+
 ```{r}
 # Calculamos la correlación de Spearman
 # entre cada frecuencia y las primeras dimensiones
 # Destacamos en negrita las correlaciones fuertes
-tabla_cor <- as.data.frame(cor_frec)
+tabla_cor <- as.data.frame(coord_frec)
 
 tabla_cor[] <- lapply(tabla_cor, function(x) {
   ifelse(
@@ -873,12 +949,11 @@ sapply(datos_train_cluster, class)
 
 ```
 
+### Clustering no Jerarquico
 
-### Clustering no Jerarquico 
 Empezamos con métodos no jerárquicos. Teniendo los datos preparados para
 poder aplicar clustering, procedemos a utilizar las k-medias como primer
 acercamiento a un clustering no jerárquico.
-####K-means
 
 ```{r}
 library(tidyverse)  #  manipilación de datos
@@ -912,19 +987,24 @@ datos_dummy_cluster_escalados <- datos_dummy_cluster %>%
 
 ```
 
-Por lo visto en el eda, quizá parte de la información la tenía el genero
-favorito pero no nos aportaba especial confianza. Vamos a realizar las
-k-means, a los datos que no tienen en cuenta el género favorito y
-teniendolo en cuenta. Al ser el género favorito una variable categórica
-sin orden alguno para ello, generamos variables dummy. Lo malo de
-realizar esta accsión es el aumento de la dimensionalidad de nuestros
+A partir de los resultados del análisis exploratorio y del MDS,
+observamos que la variable `genero_fav` no separaba por sí sola patrones
+claros de comportamiento. Para asegurarnos si aporta información útil
+aplicamos el algortimo de las k-medias en dos escenarios: primero
+excluyendo el género favorito y después incluyéndolo. Al ser el género
+favorito una variable categórica sin orden alguno generamos variables
+dummy. Lo malo de esto es el aumento de la dimensionalidad de nuestros
 datos, es por ello que compararemos que clustering nos resulta más
 interpretable.
 
-Empezamos calculando las distnacias Euclideas de nuestros datos
+Empezamos calculando las distancias Euclídeas de nuestros datos
 escalados. Aquí no utilizamos, la matriz de distancias ya que por la
 cantidad de observaciones nos sale una matriz que no podemos interpretar
 a simple vista.
+
+Observamos una mezlca homogénea de tonos azules y naranjas repartida por
+toda la matriz sin bloques aislados, lo que nos confirma que no hay
+grupos evidentes a simple vista.
 
 ```{r}
 datos_dummy_cluster_num <- datos_dummy_cluster_escalados %>% 
@@ -939,6 +1019,19 @@ distance <- get_dist(datos_train_cluster_num)
 fviz_dist(distance, gradient = list(low = "#00AFBB", mid = "white", high = "#FC4E07"))
 ```
 
+Una vez preparadas y estandarizadas las variables numércias (excluyendo
+la variable respuesta por tratarse de una técnica no supervisada)
+procedemos a determinar el número óptimo de grupos (k) antes de
+construir el modelo final de agrupamiento.
+
+Usamos dos herramientas la validación automática de NbClust y el método
+del codo. Ambos análisis coini¡ciden con que la opción más indicada es
+k=2, donde se produce la mayor caída de dispersión antes de que la curva
+se suavice de forma progresiva, lo que indica que no existen grupos
+aislados muy marcados, sino dos perfiles generales de oyentes que ahora
+validaremos con el índice de silueta y compararemos con la versión que
+incluye las dummies de `genero_fav`.
+
 ```{r}
 library(NbClust)
 library(factoextra)
@@ -950,8 +1043,7 @@ k3$cluster
 #Estudiamos antes el número de clusters
 
 
-nb <- NbClust(datos_train_cluster_num, distance = "euclidean", min.nc = 2,
-              max.nc = 10, method = "kmeans")
+nb <- NbClust(datos_train_cluster_num, distance = "euclidean", min.nc = 2,max.nc = 10, method = "kmeans")
 
 
 ## Gráfico del codo
@@ -1021,8 +1113,13 @@ set.seed(5865)
 k3 <- kmeans(datos_dummy_cluster_num, centers = 3, nstart = 50, iter.max = 50)
 k3$size
 ```
-En el primer Cluster, el gráfico del codo no tiene buena pinta y vemos que no nos compensa hacer un cluster con las variables tomadas siguiendo el método de las k-means con la distancia euclidea. Esto se debe a la suavidad que hay en el gráfico del codo. 
 
-Para el cluster con dummy, nos ha salido que la matriz no es invertible por lo que vemos que esta táctica no nos será util. 
+En el primer Cluster, el gráfico del codo no tiene buena pinta y vemos
+que no nos compensa hacer un cluster con las variables tomadas siguiendo
+el método de las k-means con la distancia euclidea. Esto se debe a la
+suavidad que hay en el gráfico del codo.
 
-Vamos 
+Para el cluster con dummy, nos ha salido que la matriz no es invertible
+por lo que vemos que esta táctica no nos será util.
+
+Vamos
