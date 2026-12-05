@@ -386,9 +386,7 @@ d <- daisy(
 round(as.matrix(d)[1:5, 1:5], 2)
 ```
 
-Podemos observar que los valores son más cercanos a 0 por lo que serán
-bastante semejantes. Ahora calculamos los autovalores de la matriz para
-decidir cuántas dimensiones conservar.
+A pesar de que los valores estén cercanos a 0, todavía no podemos sacar conclusiones sobre las agrupaciones. Ahora calculamos los autovalores de la matriz para decidir cuántas dimensiones conservar.
 
 ```{r}
 # Aplicamos el MDS con 20 dimensiones
@@ -616,7 +614,7 @@ round(as.matrix(d_frec)[1:5, 1:5], 2)
 Cuanto más cercanos a cero los valores de la matriz más similares serán
 sus hábitos de escucha musical, sin embargo, con los resultados
 obtenidos no se puede afirmar todavía que existan agrupaciones musicales
-diferenciadas. a continuación, aplicamos MDS, tomando inicialmente 10
+diferenciadas. A continuación, aplicamos MDS, tomando inicialmente 10
 dimensiones
 
 ```{r}
@@ -804,15 +802,14 @@ ggplotly(grafico_fav, tooltip = "text") %>%
 
 Hemos representado gráficamente dos de las dimensiones obtenidas en el
 MDS. En la primera se muestra la aplicación a las frecuencias musicales,
-pero se observa un conjuntos de puntos con mayor concentración en la
+observándose un conjunto de puntos con mayor concentración en la
 zona central pero sin agrupaciones claramente diferenciadas.
 
 Por otro lado, en el segundo gráfico se ha incorporado el género de
 música favorito para diferenciar a los individuos por colores,
 apreciando un considerable solapamiento entre las distintas categorías
 aunque se pueden apreciar algunos géneros que aparecen más cercanos como
-el Rock y el Metal no existe un patrón claro. Esto podría indicar que el
-género de música no determina patrones en los individuos. No obstante,
+el Rock y el Metal no existe una tendencia clara. Esto podría indicar que el género de música no determina patrones en los individuos. No obstante,
 al estar representando dos dimensiones que representan entorno al 28% no
 podemos determinar todavía que no existan patrones.
 
@@ -834,16 +831,31 @@ con mayor frecuencia estos tres géneros.
 Por otro lado, los individuos con valores elevados en la dimensión 2
 tienden a escuchar con mayor frecuencia Metal (0.77), Rock (0.75), Folk
 (0.64). Se ha utilizado esta correlación debido al carácter ordinal de
-las variables frecuencia.
+las variables frecuencia. En caso de la dimensión 3 donde aparece un valor negativo significará que los individuos con coordenadas mas bajas tendrán tendencia a escuchar música clásica (-0.71)
 
 PREGUNTAR A CARMEN: ¿A PARTIR DE QUE VALORES LA CORRELACION DE SPEARMAN
 ES SIGNIFICATIVA?
 
 ```{r}
 # Calculamos la correlación de Spearman
-# entre cada frecuencia y las primeras dimensiones
+# entre cada frecuencia y las cinco primeras dimensiones
+
+cor_frec <- sapply(datos_mds_frec, function(x) {
+  sapply(coord_frec[, paste0("Dim", 1:6), drop = FALSE], function(y) {
+    cor(
+      as.integer(x),
+      y,
+      method = "spearman",
+      use = "complete.obs"
+    )
+  })
+})
+
+# Transponemos la matriz
+cor_frec <- t(cor_frec)
+
 # Destacamos en negrita las correlaciones fuertes
-tabla_cor <- as.data.frame(coord_frec)
+tabla_cor <- as.data.frame(cor_frec)
 
 tabla_cor[] <- lapply(tabla_cor, function(x) {
   ifelse(
@@ -862,8 +874,7 @@ knitr::kable(
   caption = "Correlaciones de Spearman"
 )
 
-
-#Representación mediante un mapa de calor
+# Representación mediante un mapa de calor
 cor_frec_df <- as.data.frame(cor_frec)
 
 cor_frec_df$Genero <- rownames(cor_frec_df)
@@ -882,7 +893,14 @@ ggplot(cor_frec_largo, aes(
 )) +
   geom_tile(color = "white") +
   geom_text(
-    aes(label = round(Correlacion, 2)),
+    aes(
+      label = sprintf("%.2f", Correlacion),
+      fontface = ifelse(
+        abs(Correlacion) >= 0.60,
+        "bold",
+        "plain"
+      )
+    ),
     size = 3
   ) +
   scale_fill_gradient2(
@@ -900,6 +918,8 @@ ggplot(cor_frec_largo, aes(
   ) +
   theme_minimal()
 ```
+Tras un largo análisis de la dimensionalidad de las variables, se ha observado que los resultados no proporcionan evidencia suficiente para justificar las sustitución de las variables originales por un conjunto reducido de dimensiones. Aunque hemos podido identificar ciertos patrones de consumo a partir de la correlación de Spearman, no se encuentra una separación clara entre los individuos ni una agrupación diferenciada en función de las preferencias musicales. Además, las seis primeras dimensiones representan únicamente un 51%, por lo que habría una pérdida considerable de información. En concsecuencia, decidiremos mantener todas las variables originales para los análisis posteriores, preservando toda la información.
+
 
 ## Clustering
 
