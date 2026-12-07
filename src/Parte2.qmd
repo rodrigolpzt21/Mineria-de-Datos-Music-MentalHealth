@@ -386,7 +386,9 @@ d <- daisy(
 round(as.matrix(d)[1:5, 1:5], 2)
 ```
 
-A pesar de que los valores estén cercanos a 0, todavía no podemos sacar conclusiones sobre las agrupaciones. Ahora calculamos los autovalores de la matriz para decidir cuántas dimensiones conservar.
+A pesar de que los valores estén cercanos a 0, todavía no podemos sacar
+conclusiones sobre las agrupaciones. Ahora calculamos los autovalores de
+la matriz para decidir cuántas dimensiones conservar.
 
 ```{r}
 # Aplicamos el MDS con 20 dimensiones
@@ -802,16 +804,17 @@ ggplotly(grafico_fav, tooltip = "text") %>%
 
 Hemos representado gráficamente dos de las dimensiones obtenidas en el
 MDS. En la primera se muestra la aplicación a las frecuencias musicales,
-observándose un conjunto de puntos con mayor concentración en la
-zona central pero sin agrupaciones claramente diferenciadas.
+observándose un conjunto de puntos con mayor concentración en la zona
+central pero sin agrupaciones claramente diferenciadas.
 
 Por otro lado, en el segundo gráfico se ha incorporado el género de
 música favorito para diferenciar a los individuos por colores,
 apreciando un considerable solapamiento entre las distintas categorías
 aunque se pueden apreciar algunos géneros que aparecen más cercanos como
-el Rock y el Metal no existe una tendencia clara. Esto podría indicar que el género de música no determina patrones en los individuos. No obstante,
-al estar representando dos dimensiones que representan entorno al 28% no
-podemos determinar todavía que no existan patrones.
+el Rock y el Metal no existe una tendencia clara. Esto podría indicar
+que el género de música no determina patrones en los individuos. No
+obstante, al estar representando dos dimensiones que representan entorno
+al 28% no podemos determinar todavía que no existan patrones.
 
 Como todavía no sabemos con certeza que exista algún patrón, vamos a
 analizar qué géneros musicales están asociadas a las seis primeras
@@ -831,7 +834,9 @@ con mayor frecuencia estos tres géneros.
 Por otro lado, los individuos con valores elevados en la dimensión 2
 tienden a escuchar con mayor frecuencia Metal (0.77), Rock (0.75), Folk
 (0.64). Se ha utilizado esta correlación debido al carácter ordinal de
-las variables frecuencia. En caso de la dimensión 3 donde aparece un valor negativo significará que los individuos con coordenadas mas bajas tendrán tendencia a escuchar música clásica (-0.71)
+las variables frecuencia. En caso de la dimensión 3 donde aparece un
+valor negativo significará que los individuos con coordenadas mas bajas
+tendrán tendencia a escuchar música clásica (-0.71)
 
 PREGUNTAR A CARMEN: ¿A PARTIR DE QUE VALORES LA CORRELACION DE SPEARMAN
 ES SIGNIFICATIVA?
@@ -918,8 +923,18 @@ ggplot(cor_frec_largo, aes(
   ) +
   theme_minimal()
 ```
-Tras un largo análisis de la dimensionalidad de las variables, se ha observado que los resultados no proporcionan evidencia suficiente para justificar las sustitución de las variables originales por un conjunto reducido de dimensiones. Aunque hemos podido identificar ciertos patrones de consumo a partir de la correlación de Spearman, no se encuentra una separación clara entre los individuos ni una agrupación diferenciada en función de las preferencias musicales. Además, las seis primeras dimensiones representan únicamente un 51%, por lo que habría una pérdida considerable de información. En concsecuencia, decidiremos mantener todas las variables originales para los análisis posteriores, preservando toda la información.
 
+Tras un largo análisis de la dimensionalidad de las variables, se ha
+observado que los resultados no proporcionan evidencia suficiente para
+justificar las sustitución de las variables originales por un conjunto
+reducido de dimensiones. Aunque hemos podido identificar ciertos
+patrones de consumo a partir de la correlación de Spearman, no se
+encuentra una separación clara entre los individuos ni una agrupación
+diferenciada en función de las preferencias musicales. Además, las seis
+primeras dimensiones representan únicamente un 51%, por lo que habría
+una pérdida considerable de información. En concsecuencia, decidiremos
+mantener todas las variables originales para los análisis posteriores,
+preservando toda la información.
 
 ## Clustering
 
@@ -1143,3 +1158,264 @@ Para el cluster con dummy, nos ha salido que la matriz no es invertible
 por lo que vemos que esta táctica no nos será util.
 
 Vamos
+
+## Aprendizaje Supervisado
+
+Continuamos ahora con nuestro objetivo de construir un modelo de
+clasificación capaz de predecir la variable objetivo `efectos` con
+categorías `Improve`, `No effect` y `Worsen`. Como se trata de una
+variable respuesta categórica con tres categorías, nos encontramos ante
+un problema de clasificación multiclase.
+
+Para controlar el equilibrio entre sesgo y varianza y evitar el
+sobreajuste, utilizaremos el conjunto `train` para ajustar los modelos y
+la búsqueda de hiperparámetros, el conjunto de prueba `test` para
+comparar los distintos algoritmos entre sí y reservaremos intacto el
+conjunto de `validacion` para evaluar únicamente el modelo final
+elegido.
+
+```{r}
+#| label: prep-supervisado
+#| warning: false
+#| message: false
+
+library(tidyverse)
+library(caret)
+library(mice)
+
+# 1. Preparamos train_sup (a partir de datos_train_imp, sin NAs en la variable objetivo)
+train_sup <- datos_train_imp %>%
+  filter(!is.na(efectos)) %>%
+  mutate(efectos = factor(make.names(efectos)))
+
+# 2. Aplicamos exactamente las mismas transformaciones a test y validación
+preparar_particion <- function(df, niveles_target) {
+  df_limpio <- df %>%
+    select(-any_of(c("fecha", "permisos", "bpm"))) %>%
+    filter(!is.na(efectos))
+  
+  predictores <- df_limpio %>% select(-efectos)
+  if (any(is.na(predictores))) {
+    imp <- mice(predictores, m = 1, method = "cart", seed = 123, printFlag = FALSE)
+    predictores <- complete(imp)
+  }
+  
+  bind_cols(
+    predictores,
+    efectos = factor(make.names(df_limpio$efectos), levels = niveles_target)
+  )
+}
+
+test_sup <- preparar_particion(datos_test, levels(train_sup$efectos))
+val_sup  <- preparar_particion(datos_val, levels(train_sup$efectos))
+
+# Comprobamos que las proporciones de clase sean similares en las tres particiones
+round(prop.table(table(train_sup$efectos)) * 100, 1)
+round(prop.table(table(test_sup$efectos)) * 100, 1)
+round(prop.table(table(val_sup$efectos)) * 100, 1)
+```
+
+Para evaluar la bondad de ajuste partiremos de la matriz de confusiónm,
+que enfrenta las categorías predichas por cada modelo frente a los
+valores reales observados de la variable objetivo. En nuestro caso
+multiclase esta matriz es de $3 \times 3$.
+
+A partir de la matriz de confusión calcularemos la exactitud, el error
+global y las métricas sensibilidad, especificidad, precisión y F1-score.
+
+Es imprescindible el uso de estas medidas por el desequilibrio de clases
+en nuestros datos y nos permitirán verificar si un modelo es capaz de
+identificar las categorías minoritarias (`worsen` y `no effect`) o si
+maximiza la exactitud prediciendo de forma sistemática la clase
+mayoritaria (`improve`).
+
+```{r}
+#| label: matriz-confusion-base
+#| warning: false
+#| message: false
+
+library(caret)
+library(MASS)
+library(knitr)
+
+# Entrenamos un modelo de referencia (LDA) con validación cruzada 5-fold en train_sup
+set.seed(123)
+ctrl <- trainControl(method = "cv", number = 5)
+mod_lda <- train(efectos ~ ., data = train_sup, method = "lda", trControl = ctrl)
+
+# Predecimos sobre el conjunto de prueba (test_sup)
+pred_lda <- predict(mod_lda, newdata = test_sup)
+
+# Calculamos la matriz de confusión (mode = "everything" incluye el F1-score)
+cm_lda <- confusionMatrix(pred_lda, test_sup$efectos, mode = "everything")
+
+# 1. Mostramos solo la matriz de confusión 3x3
+cm_lda$table
+
+# 2. Mostramos solo Exactitud y Error (sin Kappa)
+kable(data.frame(
+  Exactitud = round(cm_lda$overall["Accuracy"], 4),
+  Error = round(1 - cm_lda$overall["Accuracy"], 4)
+), row.names = FALSE, caption = "Exactitud y error global en prueba (LDA)")
+
+# 3. Mostramos solo las métricas de tus apuntes por clase
+metricas_apuntes <- round(cm_lda$byClass[, c("Sensitivity", "Specificity", "Pos Pred Value", "Neg Pred Value", "F1")], 4)
+colnames(metricas_apuntes) <- c("Sensibilidad", "Especificidad", "Precision", "NPV", "F1_score")
+kable(metricas_apuntes, caption = "Métricas de rendimiento por clase en prueba (LDA)")
+```
+
+Al evaluar el modelo base de Análisis Discriminante Lineal (LDA) sobre
+el conjunto de prueba vemos el impacto del desequilibrio de nuestras
+clases. El modelo alcanza una exactitud global del $64.85\%$ (un error
+del $35.15\%$) como este valor es mejor que `No Information Rate` =
+$74.75\%$ no se logra discriminar los grupos mejor que el azar.
+
+Al desglosar las métricas por categoría observamos que está fuerte
+sesgado hacia `Improve` con una sensibilidad de $82.78\%$ mientras que
+recupera un $12.44\%$ de los casos reales de `No effect` y obtiene una
+sensibilidad del $0\%$ en `Worsen`. Lo que evidencia que no son
+suficientes para capturar las relaciones no lineales.
+
+Para evaluar el rendimiento en las particiones sin depender de una única
+división fija ni tocar el conjunto de validación aplicamos la técnica de
+validación cruzada k-folds (k=5) sobre la muestra de entrenamiento.
+
+```{r}
+#| label: kfolds-rendimiento
+#| warning: false
+#| message: false
+
+# 1. Rendimiento en cada uno de los 5 folds de entrenamiento (solo Accuracy y Error)
+tabla_folds <- mod_lda$resample %>%
+  transmute(
+    Fold = Resample,
+    Exactitud = round(Accuracy, 4),
+    Error = round(1 - Accuracy, 4)
+  )
+tabla_folds
+
+# 2. Media y desviación típica entre los 5 folds (Tema 6)
+resumen_folds <- data.frame(
+  Particion = "Train (5-Folds CV)",
+  Exactitud_Media = round(mean(mod_lda$resample$Accuracy), 4),
+  Exactitud_DT = round(sd(mod_lda$resample$Accuracy), 4),
+  Error_Medio = round(1 - mean(mod_lda$resample$Accuracy), 4),
+  Error_DT = round(sd(1 - mod_lda$resample$Accuracy), 4)
+)
+resumen_folds
+```
+
+Al evaluar el modelo LDA mediante validación cruzada de 5 particiones
+dentro del conjunto de entrenamiento, vemos que la exactitud se mueve
+entre el $60\%$ y el $70.13\%$ con una meida del $65.15\%$ y una
+desviación típica de $0.0364$. Este resultado es prácticamente igual al
+obtenido en el conjunto de prueba lo que indica que el modelo es estable
+y no memoriza los datos de entrenamiento, pero también indica que no
+capta la complejidad real del problema.
+
+Para mejorar los resultados del modelo lineal (LDA), entrenamos cuatro
+algortimos k-NN, árbol de decisión, random forest y gradient boosting
+ajustando sus parámetros mediante grid search con validación cruzada de
+5 folds sobre el conjunto `train` y comparamos finalmente su rendimiento
+sobre el cojunto de prueba.
+
+```{r}
+#| label: grid-search-comparacion
+#| warning: false
+#| message: false
+
+library(caret)
+library(rpart)
+library(randomForest)
+library(gbm)
+library(dplyr)
+library(knitr)
+
+# 1. Validación cruzada 5-fold en train_sup
+ctrl <- trainControl(method = "cv", number = 5)
+
+# 2. Grid Search para los modelos flexibles
+set.seed(123)
+mod_knn <- train(
+  efectos ~ ., data = train_sup, method = "knn",
+  preProcess = c("center", "scale"),
+  tuneGrid = expand.grid(k = c(3, 5, 7, 9, 11, 15, 21)),
+  trControl = ctrl
+)
+
+set.seed(123)
+mod_arbol <- train(
+  efectos ~ ., data = train_sup, method = "rpart",
+  tuneGrid = expand.grid(cp = c(0.001, 0.005, 0.01, 0.02, 0.05)),
+  trControl = ctrl
+)
+
+set.seed(123)
+mod_rf <- train(
+  efectos ~ ., data = train_sup, method = "rf",
+  tuneGrid = expand.grid(mtry = c(2, 5, 10, 15)),
+  ntree = 300,
+  trControl = ctrl
+)
+
+set.seed(123)
+mod_gbm <- train(
+  efectos ~ ., data = train_sup, method = "gbm",
+  tuneGrid = expand.grid(
+    n.trees = c(50, 100, 150),
+    interaction.depth = c(1, 2, 3),
+    shrinkage = c(0.05, 0.1),
+    n.minobsinnode = 10
+  ),
+  verbose = FALSE,
+  trControl = ctrl
+)
+
+# 3. Hiperparámetros óptimos seleccionados en CV (5-folds)
+hiperparametros <- data.frame(
+  Modelo = c("LDA", "k-NN", "Árbol de Decisión", "Random Forest", "Gradient Boosting"),
+  Hiperparametro_Optimo = c(
+    "Sin hiperparámetros",
+    paste0("k = ", mod_knn$bestTune$k),
+    paste0("cp = ", mod_arbol$bestTune$cp),
+    paste0("mtry = ", mod_rf$bestTune$mtry),
+    paste0("n.trees = ", mod_gbm$bestTune$n.trees,
+           ", depth = ", mod_gbm$bestTune$interaction.depth,
+           ", shrinkage = ", mod_gbm$bestTune$shrinkage)
+  ),
+  Exactitud_CV_Train = round(c(
+    max(mod_lda$results$Accuracy),
+    max(mod_knn$results$Accuracy),
+    max(mod_arbol$results$Accuracy),
+    max(mod_rf$results$Accuracy),
+    max(mod_gbm$results$Accuracy)
+  ), 4)
+)
+kable(hiperparametros, caption = "Resultados de la búsqueda de hiperparámetros (5-Fold CV en Train)")
+
+# 4. Comparación de todos los modelos en el conjunto de prueba (test_sup)
+modelos <- list(
+  "LDA" = mod_lda,
+  "k-NN" = mod_knn,
+  "Árbol de Decisión" = mod_arbol,
+  "Random Forest" = mod_rf,
+  "Gradient Boosting" = mod_gbm
+)
+
+comparativa_test <- lapply(names(modelos), function(nombre) {
+  pred <- predict(modelos[[nombre]], newdata = test_sup)
+  cm <- confusionMatrix(pred, test_sup$efectos, mode = "everything")
+  
+  data.frame(
+    Modelo = nombre,
+    Exactitud_Test = round(cm$overall["Accuracy"], 4),
+    Error_Test = round(1 - cm$overall["Accuracy"], 4),
+    Sensibilidad_Media = round(mean(cm$byClass[, "Sensitivity"], na.rm = TRUE), 4),
+    Especificidad_Media = round(mean(cm$byClass[, "Specificity"], na.rm = TRUE), 4),
+    Precision_Media = round(mean(cm$byClass[, "Pos Pred Value"], na.rm = TRUE), 4),
+    F1_Medio = round(mean(cm$byClass[, "F1"], na.rm = TRUE), 4)
+  )
+}) %>% bind_rows()
+
+kable(comparativa_test, row.names = FALSE, caption = "Comparación de modelos en el conjunto de prueba (Test)")
+```
