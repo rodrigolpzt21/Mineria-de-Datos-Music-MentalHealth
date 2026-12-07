@@ -153,7 +153,7 @@ encuestado o no respectivamente. Por oto lado, en la variable plataforma
 seguiremos un patrón similar solo que 1 representa si escucha en esa
 plataforma y 0 si no.
 
-**trabajando,instrumentisra,musico,explorador,extranjero:** en el caso
+**trabajando,instrumentista,músico,explorador,extranjero:** en el caso
 de estas cinco variables, tenemos un claro ejemplo de binariedad ya que
 se clasifican en "yes" y "no", que se representarán con 1 y 0
 respectivamente.
@@ -934,6 +934,134 @@ primeras dimensiones representan únicamente un 51%, por lo que habría
 una pérdida considerable de información. En concsecuencia, decidiremos
 mantener todas las variables originales para los análisis posteriores,
 preservando toda la información.
+
+#Prueba
+Vamos a probar a hacer PCA sobre nuestras variables frecuencia. Vamos a utilizar el test de KMO, pues sirve para saber si nuestros datos son adecuados para hacer un análisis factorial de la dimensionalidad. Luego su comparación global con variables permite evaluar diferencias o relaciones entre grupos en conjunto antes de hacer análisis individuales. Usamos MSA(Measure of Sampling Adequacy o Medida de Adecuación Muestral), el cual es un índice estadístico que mide qué tanto se relaciona una variable individual con todas las demás dentro de un mismo conjunto de datos. 
+```{r}
+library(dplyr)
+library(ggplot2)
+library(patchwork) # para poner dos gráficos lado a lado (alternativa a grid.arrange)
+library(MASS)      # para ginv() si hiciera falta
+
+# 1. Extraer variables de frecuencia y pasar a numéricas (misma escala que en tu PCA)
+frecuencias_PCA <- datos_train_imp %>%
+  dplyr::select(dplyr::starts_with("f_")) %>%
+  dplyr::mutate(dplyr::across(dplyr::everything(), ~ dplyr::case_when(
+    tolower(as.character(.x)) == "never" ~ 0,
+    tolower(as.character(.x)) == "rarely" ~ 1,
+    tolower(as.character(.x)) == "sometimes" ~ 3,
+    tolower(as.character(.x)) == "very frequently" ~ 5,
+    TRUE ~ NA_real_
+  )))
+stopifnot(!anyNA(freq_df))
+
+#Función KMO (global y por variable)
+kmo_test_r <- function(X) {
+  X <- as.matrix(X)
+  R <- cor(X, use = "complete.obs")
+  R_inv <- tryCatch(solve(R), error = function(e) MASS::ginv(R))
+  
+  d <- sqrt(diag(R_inv))
+  partial_corr <- -R_inv / outer(d, d)
+  diag(partial_corr) <- 0
+  
+  R_offdiag <- R
+  diag(R_offdiag) <- 0
+  
+  sum_r2 <- sum(R_offdiag^2)
+  sum_pr2 <- sum(partial_corr^2)
+  kmo_overall <- sum_r2 / (sum_r2 + sum_pr2)
+  
+  kmo_per_var <- colSums(R_offdiag^2) / (colSums(R_offdiag^2) + colSums(partial_corr^2))
+  
+  list(overall = kmo_overall, per_var = kmo_per_var)
+}
+#Genero la tabla de la comparación
+kmo_res <- kmo_test_r(freq_df)
+cat(sprintf("KMO global: %.3f\n", kmo_res$overall))
+tabla_kmo <- data.frame(
+  Genero = colnames(freq_df),
+  MSA_KMO = round(kmo_res$per_var, 3)
+) %>%
+  arrange(MSA_KMO)
+print(tabla_kmo, row.names = FALSE)
+```
+Vemos que el KMO global nos da 0,685 , dependiendo del contexto, si fuese menos de 0.5 o 0.6 no se consideraría par hacer análisis, sin embargo el rango de 0.6-0.69 suele ser regular y el rango 0.7-0.79 más aceptable, como vemos nos quedamos al límite del rango aceptable por lo que vamos a continuar profundizando para ver si nos es de utilidad reducir la dimensionalidad. 
+
+Luego el MSA muestra una variabilidad considerable entre los distintos géneros musicales, con valores comprendidos entre 0.539 y 0.829. Por un lado, géneros como el R&B (0.829), la música latina (0.821), el lo-fi (0.777), el K-pop (0.775) y el pop (0.701) presentan niveles altos (superiores a 0.7) que indica una fuerte correlación compartida y los posiciona como variables óptimas para conformar los factores principales del pca. Un segundo bloque, compuesto por estilos como el hip-hop (0.687), EDM (0.683), rap (0.678), jazz (0.659), gospel (0.653), folk (0.650) y metal (0.606), alcanzan unos valores bastante elevados (≥ 0.60) y quizá si no tuvieran la presencia de las cuatro mencionadas del bloque anterior, su valor subiría. Por el contrario, el resto de géneros obtienen puntuaciones inferiores a 0.60, lo que sugiere una baja correlación parcial con el resto de la matriz de correlaciones.
+```{r, include=FALSE}
+#por si quisieramos mostrarla
+library(ggplot2)
+
+# 1. Calcular la matriz de correlaciones
+matriz_cor <- cor(frecuencias_PCA, use = "pairwise.complete.obs")
+
+# 2. Convertir la matriz a formato tabla para graficarla
+datos_grafico <- as.data.frame(as.table(matriz_cor))
+colnames(datos_grafico) <- c("Genero1", "Genero2", "Correlacion")
+
+# 3. Pintar el mapa de calor (Heatmap)
+ggplot(datos_grafico, aes(x = Genero1, y = Genero2, fill = Correlacion)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = round(Correlacion, 2)), size = 3) +
+  scale_fill_gradient2(low = "#D95F02", mid = "white", high = "#1B9E77", 
+                       midpoint = 0, limit = c(-1, 1), name = "Correlación") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, vjust = 1, hjust = 1),
+        axis.title = element_blank()) +
+  labs(title = "Matriz de Correlaciones de Géneros Musicales")
+
+```
+
+
+```{r}
+#PCA estandarizado sobre las frecuencias
+pca_frec <- prcomp(frecuencias_PCA, center = TRUE, scale. = TRUE)
+
+autovalores <- pca_frec$sdev^2
+var_ratio <- (autovalores / sum(autovalores)) * 100
+cum_var <- cumsum(var_ratio)
+n_kaiser <- sum(autovalores > 1)
+
+cat(sprintf("Componentes con autovalor > 1 (criterio de Kaiser): %d\n", n_kaiser))
+cat(sprintf("Varianza explicada por las 4 primeras componentes: %.1f%%\n", cum_var[4]))
+cat(sprintf("Varianza explicada por las 5 primeras componentes: %.1f%%\n", cum_var[5]))
+
+df_pca_res <- data.frame(
+  Componente = seq_along(autovalores),
+  Autovalor = autovalores,
+  Var_Individual = var_ratio,
+  Var_Acumulada = cum_var
+)
+
+# 5. Gráfico doble: Scree plot (izquierda) y varianza explicada (derecha)
+p_scree <- ggplot(df_pca_res, aes(x = Componente, y = Autovalor)) +
+  geom_line(linewidth = 0.9) +
+  geom_point(size = 2.5) +
+  geom_hline(yintercept = 1, linetype = "dashed", linewidth = 0.8) +
+  scale_x_continuous(breaks = df_pca_res$Componente) +
+  labs(
+    title = "Scree plot (autovalores)",
+    x = "Componente",
+    y = "Autovalor"
+  ) +
+  theme_minimal()
+
+p_var <- ggplot(df_pca_res, aes(x = Componente)) +
+  geom_col(aes(y = Var_Individual)) +
+  geom_line(aes(y = Var_Acumulada), linewidth = 0.9) +
+  geom_point(aes(y = Var_Acumulada), size = 2.2) +
+  geom_hline(yintercept = 50, linetype = "dotted", linewidth = 0.8) +
+  scale_x_continuous(breaks = df_pca_res$Componente) +
+  labs(
+    title = "Varianza explicada",
+    x = "Componente",
+    y = "% varianza explicada"
+  ) +
+  theme_minimal()
+
+p_scree + p_var
+```
 
 ## Clustering
 
