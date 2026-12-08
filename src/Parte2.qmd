@@ -1104,9 +1104,8 @@ Tras los resultados del PCA y MDS, teniendo en cuenta que no nos ha
 interesado reducir la dimensionalidad, vamos a ver si nos interesa hacer
 clustering ya sea jerárquico o no jerárquico.
 
-```{r, include=FALSE}
+```{r, include=False}
 library(dplyr)
-
 datos_train_cluster <- datos_train_imp %>%
   # 1. Convertir factores binarios ("Yes"/"No") a numérico (1/0)
   mutate(across(
@@ -1223,7 +1222,7 @@ procedemos a determinar el número óptimo de grupos (k) antes de
 construir el modelo final de agrupamiento.
 
 Usamos dos herramientas la validación automática de NbClust y el método
-del codo. Ambos análisis coini¡ciden con que la opción más indicada es
+del codo. Ambos análisis coinciden con que la opción más indicada es
 k=2, donde se produce la mayor caída de dispersión antes de que la curva
 se suavice de forma progresiva, lo que indica que no existen grupos
 aislados muy marcados, sino dos perfiles generales de oyentes que ahora
@@ -1372,6 +1371,109 @@ confirma que la mejor opción es solo una categoría lo cual no es inutil clasif
 todo en un mismo conjunto. 
 ## Preguntar a Carmen --> cluster con solo algunas variables tiene sentido?? 
 ## Clustering Jerarquico
+Teniendo en cuenta los resultados que hemos ido obteniendo, vamos a trabajar con 
+los datos que no tienen como variables dummy los géneros favoritos, dejando las 
+frecuencias y las variables de si o no en su forma numérica para esta sección. 
+```{r,include=FALSE}
+#quitamos la variable respuesta 
+datos_aglomerativo <- datos_train_imp  %>% dplyr::select(-efectos)
+datos_aglomerativo <- datos_aglomerativo  %>%dplyr::select(-plataforma)
+ datos_aglomerativo  <- datos_aglomerativo %>%
+  mutate(across(
+    starts_with("f_"),
+    ~ case_when(
+      tolower(as.character(.x)) == "never" ~ 0,
+      tolower(as.character(.x)) == "rarely" ~ 1,
+      tolower(as.character(.x)) == "sometimes" ~ 3,
+      tolower(as.character(.x)) == "very frequently" ~ 5,
+      TRUE ~ NA_real_
+    )
+  ))
+ datos_aglomerativo <- datos_aglomerativo %>%
+  # 1. Convertir factores binarios ("Yes"/"No") a numérico (1/0)
+  mutate(across(
+    c(trabajando, instrumentista, musico, explorador, extranjero),
+    ~ ifelse(as.character(.x) == "Yes", 1, 0)
+  )) 
+ head(datos_aglomerativo)
+```
+
+
+###Aglomerativo
+**EStamos usando la euclidea en estos coefs, depende de lo que diga carmen activr y valorar con d, diss = TRUE para distancia gower**
+```{r}
+library(stats)
+library(cluster)
+# Métodos evaluados
+m <- c( "average", "single", "complete", "ward")
+names(m) <- c( "average", "single", "complete", "ward")
+
+# Función para calcular el coeficiente de agrupamiento
+ac <- function(x) {
+  agnes(datos_aglomerativo, method = x)$ac
+}
+
+map_dbl(m, ac)
+```
+Viendo los coeficientes aglomerativos para los distintos métodos, los dos más 
+próximos a 1 y que por tanto sugieren las estructuras de agrupamiento más fuertes
+son el método ward seguido del método complete. 
+
+
+```{r}
+# Matriz de disimilaridades
+d <- daisy(datos_aglomerativo, metric = "gower")
+
+# Clustering jerárquico usando enlace completo
+hc1 <- hclust(d, method = "complete" )
+
+# Dendrograma
+plot(hc1, cex = 0.6, hang = -1)
+```
+
+```{r}
+hc2 <- agnes(datos_aglomerativo, method = "ward" )
+
+# Drendrograma
+pltree(hc2, cex = 0.6, hang = -1, main = "Dendrograma de AGNES") 
+```
+```{r}
+hc3 <- agnes(d, diss = TRUE, method = "ward" )
+
+# Drendrograma
+pltree(hc3, cex = 0.6, hang = -1, main = "Dendrograma de AGNES") 
+
+```
+###Dudas carmen sobre interpretar resultados y usar gower o euclidea etc
+
+### Divisivo 
+```{r}
+# Clustering jerárquico divisivo
+hc4 <- diana(datos_aglomerativo)
+
+# Coeficiente de división; cantidad de estructura de agrupación encontrada
+hc4$dc
+
+## [1] 0.8542413
+# Drendrograma
+pltree(hc4, cex = 0.6, hang = -1, main = "Dendrogram de DIANA")
+```
+
+```{r}
+# Clustering jerárquico divisivo
+hc5 <- diana(d, diss = TRUE)
+
+# Coeficiente de división; cantidad de estructura de agrupación encontrada
+hc5$dc
+
+
+# Drendrograma
+pltree(hc5, cex = 0.6, hang = -1, main = "Dendrogram de DIANA")
+
+```
+
+### SOM 
+Depende del tiempo 
 
 # Aprendizaje Supervisado
 
