@@ -134,6 +134,7 @@ pertenecerán a componentes de menor importancia.
 Veremos más adelante si nuestras sospechas sobre el PCA se cumplen.
 
 ## Reducción de la dimensionalidad
+
 Para la reducción de dimensionalidad de nuestros datos elegimos aplicar
 el Análisis de Componentes Principales (PCA) frente al Escalamiento
 Multidimensional (MDS) porque partimos de una matriz de observaciones y
@@ -360,6 +361,13 @@ las variables categóricas
 Utilizaremos la distancia de Gower para poder trabajar con las variables
 no numéricas y calcular similitudes entre observaciones.
 
+```{r}
+datos_mds <- datos_train_imp |>
+  dplyr::select(!dplyr::any_of("efectos"))
+
+sapply(datos_mds, class)
+```
+
 ```{r, include=FALSE}
 # Seleccionamos todas las variables explicativas
 datos_mds <- datos_train_imp %>%
@@ -577,12 +585,13 @@ ggplot(tabla_acumulada, aes(x = Porcentaje, y = Dimensiones)) +
 
 
 ```
-###Reducción sobre las variables frecuencia
-Realizaremos a continuación el escalado multidimensional exclusivamente
-sobre las frecuencias de escucha de los géneros, utilizando de nuevo la
-distancia de Gower, buscando identificar posibles patrones en el consumo
-de música y descubrir si existen perfiles de oyentes con preferencias
-similares. Primeramente tomamos únicamente las variables de frecuencia.
+
+###Reducción sobre las variables frecuencia Realizaremos a continuación
+el escalado multidimensional exclusivamente sobre las frecuencias de
+escucha de los géneros, utilizando de nuevo la distancia de Gower,
+buscando identificar posibles patrones en el consumo de música y
+descubrir si existen perfiles de oyentes con preferencias similares.
+Primeramente tomamos únicamente las variables de frecuencia.
 
 ```{r}
 # Seleccionamos únicamente las frecuencias musicales
@@ -935,8 +944,16 @@ una pérdida considerable de información. En concsecuencia, decidiremos
 mantener todas las variables originales para los análisis posteriores,
 preservando toda la información.
 
-#Prueba
-Vamos a probar a hacer PCA sobre nuestras variables frecuencia. Vamos a utilizar el test de KMO, pues sirve para saber si nuestros datos son adecuados para hacer un análisis factorial de la dimensionalidad. Luego su comparación global con variables permite evaluar diferencias o relaciones entre grupos en conjunto antes de hacer análisis individuales. Usamos MSA(Measure of Sampling Adequacy o Medida de Adecuación Muestral), el cual es un índice estadístico que mide qué tanto se relaciona una variable individual con todas las demás dentro de un mismo conjunto de datos. 
+#Prueba Vamos a probar a hacer PCA sobre nuestras variables frecuencia.
+Vamos a utilizar el test de KMO, pues sirve para saber si nuestros datos
+son adecuados para hacer un análisis factorial de la dimensionalidad.
+Luego su comparación global con variables permite evaluar diferencias o
+relaciones entre grupos en conjunto antes de hacer análisis
+individuales. Usamos MSA(Measure of Sampling Adequacy o Medida de
+Adecuación Muestral), el cual es un índice estadístico que mide qué
+tanto se relaciona una variable individual con todas las demás dentro de
+un mismo conjunto de datos.
+
 ```{r}
 library(dplyr)
 library(ggplot2)
@@ -986,9 +1003,28 @@ tabla_kmo <- data.frame(
   arrange(MSA_KMO)
 print(tabla_kmo, row.names = FALSE)
 ```
-Vemos que el KMO global nos da 0,685 , dependiendo del contexto, si fuese menos de 0.5 o 0.6 no se consideraría par hacer análisis, sin embargo el rango de 0.6-0.69 suele ser regular y el rango 0.7-0.79 más aceptable, como vemos nos quedamos al límite del rango aceptable por lo que vamos a continuar profundizando para ver si nos es de utilidad reducir la dimensionalidad. 
 
-Luego el MSA muestra una variabilidad considerable entre los distintos géneros musicales, con valores comprendidos entre 0.539 y 0.829. Por un lado, géneros como el R&B (0.829), la música latina (0.821), el lo-fi (0.777), el K-pop (0.775) y el pop (0.701) presentan niveles altos (superiores a 0.7) que indica una fuerte correlación compartida y los posiciona como variables óptimas para conformar los factores principales del pca. Un segundo bloque, compuesto por estilos como el hip-hop (0.687), EDM (0.683), rap (0.678), jazz (0.659), gospel (0.653), folk (0.650) y metal (0.606), alcanzan unos valores bastante elevados (≥ 0.60) y quizá si no tuvieran la presencia de las cuatro mencionadas del bloque anterior, su valor subiría. Por el contrario, el resto de géneros obtienen puntuaciones inferiores a 0.60, lo que sugiere una baja correlación parcial con el resto de la matriz de correlaciones.
+Vemos que el KMO global nos da 0,685 , dependiendo del contexto, si
+fuese menos de 0.5 o 0.6 no se consideraría par hacer análisis, sin
+embargo el rango de 0.6-0.69 suele ser regular y el rango 0.7-0.79 más
+aceptable, como vemos nos quedamos al límite del rango aceptable por lo
+que vamos a continuar profundizando para ver si nos es de utilidad
+reducir la dimensionalidad.
+
+Luego el MSA muestra una variabilidad considerable entre los distintos
+géneros musicales, con valores comprendidos entre 0.539 y 0.829. Por un
+lado, géneros como el R&B (0.829), la música latina (0.821), el lo-fi
+(0.777), el K-pop (0.775) y el pop (0.701) presentan niveles altos
+(superiores a 0.7) que indica una fuerte correlación compartida y los
+posiciona como variables óptimas para conformar los factores principales
+del pca. Un segundo bloque, compuesto por estilos como el hip-hop
+(0.687), EDM (0.683), rap (0.678), jazz (0.659), gospel (0.653), folk
+(0.650) y metal (0.606), alcanzan unos valores bastante elevados (≥
+0.60) y quizá si no tuvieran la presencia de las cuatro mencionadas del
+bloque anterior, su valor subiría. Por el contrario, el resto de géneros
+obtienen puntuaciones inferiores a 0.60, lo que sugiere una baja
+correlación parcial con el resto de la matriz de correlaciones.
+
 ```{r, include=FALSE}
 #por si quisieramos mostrarla
 library(ggplot2)
@@ -1012,7 +1048,6 @@ ggplot(datos_grafico, aes(x = Genero1, y = Genero2, fill = Correlacion)) +
   labs(title = "Matriz de Correlaciones de Géneros Musicales")
 
 ```
-
 
 ```{r}
 #PCA estandarizado sobre las frecuencias
@@ -1130,14 +1165,15 @@ generos <- as.data.frame(
 
 names(generos) <- sub("genero_fav", "genero_", names(generos))
 names(generos) <- make.names(names(generos)) 
-generos <- generos %>% 
-  select(-`genero_Otros.géneros`)  #elimino una columna 
 
+generos <- generos %>%
+  dplyr::select(-dplyr::any_of("genero_Otros.géneros"))
 # 2. Eliminamos la variable original y añadimos las nuevas
 datos_dummy_cluster <- cbind(
-  datos_train_cluster %>% select(-genero_fav),
+  datos_train_cluster %>% dplyr::select(-dplyr::any_of("genero_fav")),
   generos
 ) 
+
 head(datos_dummy_cluster)
 
 # 3. Escalamos ambos conjuntos excluyendo factores y efectos_num
@@ -1169,14 +1205,14 @@ toda la matriz sin bloques aislados, lo que nos confirma que no hay
 grupos evidentes a simple vista.
 
 ```{r}
-datos_dummy_cluster_num <- datos_dummy_cluster_escalados %>% 
-  select(where(is.numeric), -efectos_num)
+datos_dummy_cluster_num <- datos_dummy_cluster_escalados %>%
+  dplyr::select(where(is.numeric) & !dplyr::any_of("efectos_num"))
 distance_dummy <- get_dist(datos_dummy_cluster_num)
 fviz_dist(distance_dummy, gradient = list(low = "#00AFBB", mid = "white", high = "#FC4E07"))
 
 
-datos_train_cluster_num <- datos_train_cluster_escalados %>% 
-  select(where(is.numeric), -efectos_num)
+datos_train_cluster_num <- datos_train_cluster_escalados %>%
+  dplyr::select(where(is.numeric) & !dplyr::any_of("efectos_num"))
 distance <- get_dist(datos_train_cluster_num)
 fviz_dist(distance, gradient = list(low = "#00AFBB", mid = "white", high = "#FC4E07"))
 ```
@@ -1303,40 +1339,41 @@ elegido.
 
 ```{r}
 #| label: prep-supervisado
-#| warning: false
+#| echo: false
 #| message: false
+#| warning: false
 
 library(tidyverse)
 library(caret)
 library(mice)
 
-# 1. Preparamos train_sup (a partir de datos_train_imp, sin NAs en la variable objetivo)
+# 1. Preparamos train_sup (a partir de datos_train_imp)
 train_sup <- datos_train_imp %>%
-  filter(!is.na(efectos)) %>%
-  mutate(efectos = factor(make.names(efectos)))
+  dplyr::filter(!is.na(efectos), as.character(efectos) != "", as.character(efectos) != "NA") %>%
+  dplyr::mutate(efectos = factor(make.names(as.character(efectos))))
 
-# 2. Aplicamos exactamente las mismas transformaciones a test y validación
+# 2. Función segura para preparar test y validación exactamente igual
 preparar_particion <- function(df, niveles_target) {
   df_limpio <- df %>%
-    select(-any_of(c("fecha", "permisos", "bpm"))) %>%
-    filter(!is.na(efectos))
+    dplyr::select(-dplyr::any_of(c("fecha", "permisos", "bpm"))) %>%
+    dplyr::filter(!is.na(efectos), as.character(efectos) != "", as.character(efectos) != "NA")
   
-  predictores <- df_limpio %>% select(-efectos)
+  predictores <- df_limpio %>% dplyr::select(-efectos)
   if (any(is.na(predictores))) {
-    imp <- mice(predictores, m = 1, method = "cart", seed = 123, printFlag = FALSE)
-    predictores <- complete(imp)
+    imp <- mice::mice(predictores, m = 1, method = "cart", seed = 123, printFlag = FALSE)
+    predictores <- mice::complete(imp)
   }
   
-  bind_cols(
+  dplyr::bind_cols(
     predictores,
-    efectos = factor(make.names(df_limpio$efectos), levels = niveles_target)
+    efectos = factor(make.names(as.character(df_limpio$efectos)), levels = niveles_target)
   )
 }
 
 test_sup <- preparar_particion(datos_test, levels(train_sup$efectos))
 val_sup  <- preparar_particion(datos_val, levels(train_sup$efectos))
 
-# Comprobamos que las proporciones de clase sean similares en las tres particiones
+# Comprobamos proporciones en las tres particiones
 round(prop.table(table(train_sup$efectos)) * 100, 1)
 round(prop.table(table(test_sup$efectos)) * 100, 1)
 round(prop.table(table(val_sup$efectos)) * 100, 1)
@@ -1358,8 +1395,9 @@ mayoritaria (`improve`).
 
 ```{r}
 #| label: matriz-confusion-base
-#| warning: false
+#| echo: false
 #| message: false
+#| warning: false
 
 library(caret)
 library(MASS)
@@ -1409,8 +1447,9 @@ validación cruzada k-folds (k=5) sobre la muestra de entrenamiento.
 
 ```{r}
 #| label: kfolds-rendimiento
-#| warning: false
+#| echo: false
 #| message: false
+#| warning: false
 
 # 1. Rendimiento en cada uno de los 5 folds de entrenamiento (solo Accuracy y Error)
 tabla_folds <- mod_lda$resample %>%
@@ -1429,7 +1468,8 @@ resumen_folds <- data.frame(
   Error_Medio = round(1 - mean(mod_lda$resample$Accuracy), 4),
   Error_DT = round(sd(1 - mod_lda$resample$Accuracy), 4)
 )
-resumen_folds
+kable(tabla_folds, caption = "Rendimiento en cada fold de entrenamiento (LDA)")
+kable(resumen_folds, caption = "Media y desviación típica entre los 5 folds (LDA)")
 ```
 
 Al evaluar el modelo LDA mediante validación cruzada de 5 particiones
@@ -1546,3 +1586,64 @@ comparativa_test <- lapply(names(modelos), function(nombre) {
 
 kable(comparativa_test, row.names = FALSE, caption = "Comparación de modelos en el conjunto de prueba (Test)")
 ```
+
+Al probar distintos valores de parámetros en entrenamiento vemos que
+todos los modelos no lineales mejoran el LDA que solo acertaba el
+$65.15\%$ logrando alrededor de un $74\%$ de acierto.
+
+El árbol de decisión consigue el porcentaje de acierto más alto
+($74.75\%$) pero esto se debe a que precide casi siempre la opción más
+frecuente (`Improve`). Por eso elegimos Random Forest como modelo final.
+Consigue prácticamente el mismo acierto ($73.76\%$) de forma más estable
+al combinar muchos árboles.
+
+```{r}
+#| label: validacion-final
+#| warning: false
+#| message: false
+
+library(caret)
+library(knitr)
+
+# Evaluamos UNA ÚNICA VEZ el modelo final seleccionado (Random Forest) en val_sup
+pred_val <- predict(mod_rf, newdata = val_sup)
+cm_val <- confusionMatrix(pred_val, val_sup$efectos, mode = "everything")
+
+# 1. Matriz de confusión 3x3 en Validación
+cm_val$table
+
+# 2. Exactitud y Error en Validación (capacidad de generalización)
+kable(data.frame(
+  Particion = "Validación (Producción)",
+  Exactitud = round(cm_val$overall["Accuracy"], 4),
+  Error = round(1 - cm_val$overall["Accuracy"], 4)
+), row.names = FALSE, caption = "Rendimiento final del modelo elegido en el conjunto de validación")
+
+# 3. Métricas por clase en Validación (Tema 6)
+metricas_val <- round(cm_val$byClass[, c("Sensitivity", "Specificity", "Pos Pred Value", "Neg Pred Value", "F1")], 4)
+colnames(metricas_val) <- c("Sensibilidad", "Especificidad", "Precision", "NPV", "F1_score")
+kable(metricas_val, caption = "Métricas por clase en el conjunto de validación")
+
+# 4. Importancia de las variables en Random Forest (Tema 7)
+importancia_rf <- varImp(mod_rf)
+plot(importancia_rf, top = 10, main = "Top 10 variables más importantes (Random Forest)")
+```
+
+Al evaluar el modelo final que hemos elegido sobre la partición de
+`validación` obtenemos una exactitud del $75\%$ y un error del $25\%$,
+valores que se acercan a los obtenidos anteriormente en `entrenamiento`
+(\$74.09\\%\$) y `prueba` (\$73.76\\%\$), lo que confirma que el modelo
+no presenta sobreajuste.
+
+Sin embargo, la matriz de confusión y las métricas de validación dejan
+ver la principal limitación del problema, como la mayoría de los
+encuestados ( $75\%$) afirma mejorar con la música frente a un $22.9\%$
+que no nota cambios y un $2.1\%$ que empeora, el modelo opta por
+precedir siempre la opción más frecuente para maximizar su porcentaje
+total de acierto (F1-score de $0.8571$ en `Improve`), pero no logra
+detectar ninguno en los otros dos casos.
+
+Por último, el gráfico de importancia de variables del Random Forest
+confirma que variables como `edad`, `ansiedad`, `depresión`, `insomnio`,
+`OCD` y las horas diarias de escucha pesan mucho más en la predicción
+que el género musical que escuche.
