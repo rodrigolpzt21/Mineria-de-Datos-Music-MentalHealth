@@ -263,6 +263,8 @@ pca$rotation[, 1]
 fviz_eig(pca,
          addlabels = TRUE,
          ncp = 47,labelsize=1.5)
+# la estandarizacion con scale() es fundamental porque k-medias se basa en distanccias, sino estandarizamos con escalas mayores podrían tener un peso excesivo en la formación de los clusters.
+
 
 ```
 
@@ -447,20 +449,6 @@ knitr::kable(
   ),
   caption = "Autovalores y porcentajes de todas las dimensiones positivas"
 )
-```
-
-```{r}
-#PREGUNTAR A CARMEN
-
-# Número de autovalores positivos
-sum(mds$eig > 0)
-
-# Número de autovalores negativos
-sum(mds$eig < 0)
-
-# Peso relativo de los autovalores negativos respecto a la suma de los valores absolutos
-sum(abs(mds$eig[mds$eig < 0])) /
-  sum(abs(mds$eig))
 ```
 
 Para calcular los porcentajes acumulados se han seleccionado únicamente
@@ -850,9 +838,6 @@ las variables frecuencia. En caso de la dimensión 3 donde aparece un
 valor negativo significará que los individuos con coordenadas mas bajas
 tendrán tendencia a escuchar música clásica (-0.71). Para visualizarlo mejor se ha realizado también un mapa de calor.
 
-PREGUNTAR A CARMEN: ¿A PARTIR DE QUE VALORES LA CORRELACION DE SPEARMAN
-ES SIGNIFICATIVA?
-
 ```{r}
 # Calculamos la correlación de Spearman
 # entre cada frecuencia y las cinco primeras dimensiones
@@ -1070,6 +1055,14 @@ df_pca_res <- data.frame(
   Var_Individual = var_ratio,
   Var_Acumulada = cum_var
 )
+# Tabla de varianza explicada
+tabla_varianza <- data.frame(
+  Componente = paste0("PC", seq_along(autovalores)),
+  Varianza = round(var_ratio, 2),
+  Acumulada = round(cum_var, 2)
+)
+
+tabla_varianza
 
 # 5. Gráfico doble: Scree plot (izquierda) y varianza explicada (derecha)
 p_scree <- ggplot(df_pca_res, aes(x = Componente, y = Autovalor)) +
@@ -1099,6 +1092,7 @@ p_var <- ggplot(df_pca_res, aes(x = Componente)) +
 
 p_scree + p_var
 ```
+A partir de estos resultados podemos concluir que el PCA nos ha proporcionado una posible reducción dimensionalidad, puesto que la información no está tan dispersa en las distintas dimensiones como hemos visto en el PCA anterior que habíamos hecho para todas las variables. En este caso podemos obtener hasta un 63,54% de la información con tan solo seis dimensiones, pudiendo considerar una reducción significante de la dimensionalidad.
 
 # Clustering
 
