@@ -42,6 +42,9 @@ library(tidyverse)
 library(dplyr)
 library(cluster)
 library(plotly)
+library(ggplot2)
+library(patchwork) # para poner dos gráficos lado a lado (alternativa a grid.arrange)
+library(MASS)      # para ginv() si hiciera falta
 
 
 datos <- read.csv("../data/musicData.csv",na.strings = c("", " ", "NA", "NaN"))
@@ -67,7 +70,7 @@ datos_train_bpm <- datos_train
 datos_train$bpm[datos_train$bpm < 40 | datos_train$bpm > 220] <- NA
 #"Eliminamos/dejamos en cuarentena bpm"
 datos_train_sinbpm <- datos_train %>% 
-  select(-bpm)
+  dplyr::select(-bpm)
 
 
 #Receta de imputación
@@ -143,7 +146,7 @@ resumir las relaciones ente ellas.
 
 Al estar tratando las componentes principales sabemos que tendremos que
 modificar las variables categóricas en numéricas. A continuación
-explicaremos como se han alterado cada variable.
+explicaremos como se ha alterado cada variable.
 
 **genero_fav, plataforma:** hemos generado variables dummy, es decir,
 variables numéricas que sirven para representar las categóricas. En este
@@ -160,7 +163,7 @@ se clasifican en "yes" y "no", que se representarán con 1 y 0
 respectivamente.
 
 **Variables frecuencia:** en las distintas variables de frecuencia de
-escucha aparecen cuatro categorías según el ritmo en en cada encuestado
+escucha aparecen cuatro categorías según el ritmo en que cada encuestado
 ha escuchado música. En este caso, se utilizarán los valores numéricos 0
 para "never", 1 para "rarely", 3 para "sometimes" y 5 para "very
 frequently".
@@ -168,10 +171,10 @@ frequently".
 Nuestras variables categóricas tienen un orden de más a menos, por lo
 que partimos de que sí tiene un sentido de que haya categorías
 relacionadas a números mayores. Aun así, somos conscientes de que
-asignarles valores a las categorias hace que les demos una
-interpretación de forma indirecta. (Por ejemplo si asignamos el valor 2
+asignarles valores a las categorías hace que les demos una
+interpretación de forma indirecta. (Por ejemplo, si asignamos el valor 2
 a una categoría A y el valor 4 a una categoría B, estamos diciendo de
-forma indirecta y por así decirlo de que ser de la categoría B es el
+forma indirecta que ser de la categoría B es el
 doble que ser de la categoría A). Por ello hemos visto adecuado asignar
 los siguientes valores: Never es 0, como implica no escuchar nunca un
 género es adecuado ya que si las siguientes categorías tienen otros
@@ -192,7 +195,7 @@ names(generos) <- sub("genero_fav", "genero_", names(generos))
 
 # Eliminamos la variable original y añadimos las nuevas
 datos_pca <- cbind(
-  datos_train_imp %>% select(-genero_fav),
+  datos_train_imp %>% dplyr::select(-genero_fav),
   generos
 )
 
@@ -203,7 +206,7 @@ plataformas <- as.data.frame(
 names(plataformas) <- sub("plataforma","plataforma_",names(plataformas))
 # Eliminamos la variable original y añadimos las nuevas
 datos_pca <- datos_pca %>%
-  select(-plataforma) %>%
+  dplyr::select(-plataforma) %>%
   bind_cols(plataformas)
 
 #Modificamos las variables binarias trabajando,instrumentisra,musico,explorador,extranjero
@@ -241,12 +244,12 @@ utiliza la variable respuesta. También centramos las variables y las
 estandarizamos para que variables en distintas escalas no salgan
 dominantes por su magnitud. Calculamos la varianza explicada por cada
 componente principal y el porcentaje acumulado para evaluar cuánta
-infromación recoge cada dimensión.
+información recoge cada dimensión.
 
 ```{r}
 #| echo: false
 datos_pca_final <- datos_pca %>%
-  select(-efectos)
+  dplyr::select(-efectos)
 
 pca <- prcomp(
   datos_pca_final,
@@ -289,7 +292,7 @@ torno al 9%) descendiendo gradualmente a lo largo del resto de
 dimensiones hasta llegar a 0% en las últimas.
 
 Avanza de forma escalonada de la dimensión 11 en adelante, donde ya se
-supera el 50% acumulado, poe lo que se necesitan bastantes dimensiones
+supera el 50% acumulado, porr lo que se necesitan bastantes dimensiones
 para acumular un porcentaje alto de varianza total.
 
 ```{r}
@@ -361,7 +364,7 @@ las variables categóricas
 Utilizaremos la distancia de Gower para poder trabajar con las variables
 no numéricas y calcular similitudes entre observaciones.
 
-```{r}
+```{r, include=FALSE}
 datos_mds <- datos_train_imp |>
   dplyr::select(!dplyr::any_of("efectos"))
 
@@ -371,7 +374,7 @@ sapply(datos_mds, class)
 ```{r, include=FALSE}
 # Seleccionamos todas las variables explicativas
 datos_mds <- datos_train_imp %>%
-  select(-any_of(c("efectos")))
+  dplyr::select(-any_of(c("efectos")))
 
 # Comprobamos los tipos de las variables
 sapply(datos_mds, class)
@@ -586,17 +589,18 @@ ggplot(tabla_acumulada, aes(x = Porcentaje, y = Dimensiones)) +
 
 ```
 
-##Reducción sobre las variables frecuencia Realizaremos a continuación
-el escalado multidimensional exclusivamente sobre las frecuencias de
+##Reducción sobre las variables frecuencia 
+
+Realizaremos a continuación el escalado multidimensional exclusivamente sobre las frecuencias de
 escucha de los géneros, utilizando de nuevo la distancia de Gower,
 buscando identificar posibles patrones en el consumo de música y
 descubrir si existen perfiles de oyentes con preferencias similares.
 Primeramente tomamos únicamente las variables de frecuencia.
 
-```{r}
+```{r , include=FALSE}
 # Seleccionamos únicamente las frecuencias musicales
 datos_mds_frec <- datos_train_imp %>%
-  select(starts_with("f_"))
+  dplyr::select(starts_with("f_"))
 
 # Comprobamos las variables seleccionadas
 colnames(datos_mds_frec)
@@ -821,7 +825,7 @@ apreciando un considerable solapamiento entre las distintas categorías
 aunque se pueden apreciar algunos géneros que aparecen más cercanos como
 el Rock y el Metal no existe una tendencia clara. Esto podría indicar
 que el género de música no determina patrones en los individuos. No
-obstante, al estar representando dos dimensiones que representan entorno
+obstante, al estar representando dos dimensiones que aportan entorno
 al 28% no podemos determinar todavía que no existan patrones.
 
 Como todavía no sabemos con certeza que exista algún patrón, vamos a
@@ -844,7 +848,7 @@ tienden a escuchar con mayor frecuencia Metal (0.77), Rock (0.75), Folk
 (0.64). Se ha utilizado esta correlación debido al carácter ordinal de
 las variables frecuencia. En caso de la dimensión 3 donde aparece un
 valor negativo significará que los individuos con coordenadas mas bajas
-tendrán tendencia a escuchar música clásica (-0.71)
+tendrán tendencia a escuchar música clásica (-0.71). Para visualizarlo mejor se ha realizado también un mapa de calor.
 
 PREGUNTAR A CARMEN: ¿A PARTIR DE QUE VALORES LA CORRELACION DE SPEARMAN
 ES SIGNIFICATIVA?
@@ -940,7 +944,7 @@ patrones de consumo a partir de la correlación de Spearman, no se
 encuentra una separación clara entre los individuos ni una agrupación
 diferenciada en función de las preferencias musicales. Además, las seis
 primeras dimensiones representan únicamente un 51%, por lo que habría
-una pérdida considerable de información. En concsecuencia, decidiremos
+una pérdida considerable de información. En consecuencia, decidiremos
 mantener todas las variables originales para los análisis posteriores,
 preservando toda la información.
 
@@ -955,10 +959,6 @@ tanto se relaciona una variable individual con todas las demás dentro de
 un mismo conjunto de datos.
 
 ```{r}
-library(dplyr)
-library(ggplot2)
-library(patchwork) # para poner dos gráficos lado a lado (alternativa a grid.arrange)
-library(MASS)      # para ginv() si hiciera falta
 
 # 1. Extraer variables de frecuencia y pasar a numéricas (misma escala que en tu PCA)
 frecuencias_PCA <- datos_train_imp %>%
@@ -1005,7 +1005,7 @@ print(tabla_kmo, row.names = FALSE)
 ```
 
 Vemos que el KMO global nos da 0,685 , dependiendo del contexto, si
-fuese menos de 0.5 o 0.6 no se consideraría par hacer análisis, sin
+fuese menos de 0.5 o 0.6 no se consideraría para hacer análisis, sin
 embargo el rango de 0.6-0.69 suele ser regular y el rango 0.7-0.79 más
 aceptable, como vemos nos quedamos al límite del rango aceptable por lo
 que vamos a continuar profundizando para ver si nos es de utilidad
@@ -1021,9 +1021,11 @@ del pca. Un segundo bloque, compuesto por estilos como el hip-hop
 (0.687), EDM (0.683), rap (0.678), jazz (0.659), gospel (0.653), folk
 (0.650) y metal (0.606), alcanzan unos valores bastante elevados (≥
 0.60) y quizá si no tuvieran la presencia de las cuatro mencionadas del
-bloque anterior, su valor subiría. Por el contrario, el resto de géneros
-obtienen puntuaciones inferiores a 0.60, lo que sugiere una baja
-correlación parcial con el resto de la matriz de correlaciones.
+bloque anterior, su valor subiría
+(SI SE ELIMINASEN LOS 4 PRIMEROS EL MSA DEL SEGUNDO BLOQUE BAJARIA, LO QUE SI HACE SUBIRLA ES ELIMINAR LAS DEL TERCER BLOQUE)
+. Por el contrario, el resto de géneros
+obtienen puntuaciones inferiores a 0.60, lo que sugiere una baja (ALTA)
+correlación parcial con el resto de la matriz de correlaciones, es decir, tienen realciones aisladas y comparten poca relación con el grupo general..
 
 ```{r, include=FALSE}
 #por si quisieramos mostrarla
