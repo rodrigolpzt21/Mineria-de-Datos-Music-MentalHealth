@@ -1137,7 +1137,8 @@ datos_train_cluster <- datos_train_imp %>%
       TRUE ~ NA_real_
     )
   ))
-
+datos_train_cluster<- datos_train_cluster %>%
+  dplyr::select(-plataforma)
 # Verificar que las variables transformadas sean numéricas y sin NAs
 str(datos_train_cluster)
 colSums(is.na(datos_train_cluster))
@@ -1151,67 +1152,39 @@ sapply(datos_train_cluster, class)
 
 Empezamos con métodos no jerárquicos. Teniendo los datos preparados para
 poder aplicar clustering, procedemos a utilizar las k-medias como primer
-acercamiento a un clustering no jerárquico.
+acercamiento a un clustering no jerárquico. Aunque la mayoría de nuestros datos
+son binarios o categóricos quizá haya que usar mejor las k-medoids para usar 
+distancia de gower en vez de la euclidea. 
 
-```{r}
+Vamos a usar un conjunto de datos sin variables dummy de los géneros favoritos, 
+pues es una variable que como vimos a partir de los resultados del análisis 
+exploratorio, además de lo probado en la reducción de la dimensionalidad, 
+observamos que la variable `genero_fav` no separaba por sí sola patrones
+claros de comportamientono, además crear esas variables dummy aumentaría demasiado
+la dimensionalidad de nuestros datos. Es por ello que continuaremos con el
+conjunto de datos sin dummies. 
+
+### k-means
+```{r,include=FALSE}
 library(tidyverse)  #  manipilación de datos
 library(cluster)    # algoritmos de clustering 
 library(factoextra) # algoritmos de clustering & visualización
-head(datos_train_cluster)
 
-# 1. Creamos las dummy de genero_fav con nombres limpios
-generos <- as.data.frame(
-  model.matrix(~ genero_fav - 1, data = datos_train_cluster)
-)
-
-names(generos) <- sub("genero_fav", "genero_", names(generos))
-names(generos) <- make.names(names(generos)) 
-
-generos <- generos %>%
-  dplyr::select(-dplyr::any_of("genero_Otros.géneros"))
-# 2. Eliminamos la variable original y añadimos las nuevas
-datos_dummy_cluster <- cbind(
-  datos_train_cluster %>% dplyr::select(-dplyr::any_of("genero_fav")),
-  generos
-) 
-
-head(datos_dummy_cluster)
 
 # 3. Escalamos ambos conjuntos excluyendo factores y efectos_num
 datos_train_cluster_escalados <- datos_train_cluster %>%
   mutate(across(where(is.numeric) & !c(efectos_num), ~ as.numeric(scale(.x))))
-
-datos_dummy_cluster_escalados <- datos_dummy_cluster %>%
-  mutate(across(where(is.numeric) & !c(efectos_num), ~ as.numeric(scale(.x))))
-
 ```
-
-A partir de los resultados del análisis exploratorio y del MDS,
-observamos que la variable `genero_fav` no separaba por sí sola patrones
-claros de comportamiento. Para asegurarnos si aporta información útil
-aplicamos el algortimo de las k-medias en dos escenarios: primero
-excluyendo el género favorito y después incluyéndolo. Al ser el género
-favorito una variable categórica sin orden alguno generamos variables
-dummy. Lo malo de esto es el aumento de la dimensionalidad de nuestros
-datos, es por ello que compararemos que clustering nos resulta más
-interpretable.
 
 Empezamos calculando las distancias Euclídeas de nuestros datos
 escalados. Aquí no utilizamos, la matriz de distancias ya que por la
 cantidad de observaciones nos sale una matriz que no podemos interpretar
 a simple vista.
-
-Observaríamos una mezlca homogénea de tonos azules y naranjas repartida por
-toda la matriz sin bloques aislados, lo que nos confirmaría que no hay
+Si la representasemos observaríamos una mezlca homogénea de dos tonos,
+repartida por toda la matriz sin bloques aislados, lo que nos confirmaría que no hay
 grupos evidentes a simple vista. 
 
 ```{r, include=FALSE}
-datos_dummy_cluster_num <- datos_dummy_cluster_escalados %>%
-  dplyr::select(where(is.numeric) & !dplyr::any_of("efectos_num"))
-distance_dummy <- get_dist(datos_dummy_cluster_num)
-fviz_dist(distance_dummy, gradient = list(low = "#00AFBB", mid = "white", high = "#FC4E07"))
-
-
 datos_train_cluster_num <- datos_train_cluster_escalados %>%
   dplyr::select(where(is.numeric) & !dplyr::any_of("efectos_num"))
 distance <- get_dist(datos_train_cluster_num)
@@ -1261,72 +1234,13 @@ fviz_nbclust(datos_train_cluster_num, kmeans, method = "wss")
 ```
 
 
-```{r, include=FALSE}
-#Estudio del número óptimo de clústeres (con dummies)
-dim(datos_dummy_cluster_num)
-head(datos_dummy_cluster_num)
-set.seed(123)
-nb <- NbClust(datos_dummy_cluster_num, distance = "euclidean", 
-              min.nc = 2, max.nc = 10, method = "kmeans")
-fviz_nbclust(nb)
-
-# Gráfico del codo (WSS) para k = 1 a 15
-set.seed(123)
-k.max <- 15
-wss <- sapply(1:k.max, function(k) {
-  kmeans(datos_dummy_cluster_num, centers = k, nstart = 50, iter.max = 50)$tot.withinss
-})
-
-plot(1:k.max, wss,
-     type = "b", pch = 19, frame = FALSE, 
-     xlab = "Número de clústeres K",
-     ylab = "Suma total de cuadrados intra-clúster (WSS)",
-     main = "Método del codo (Con dummies)")
-
-#Ajuste de K-Means estable (nstart = 50)
-set.seed(5865)
-k3 <- kmeans(datos_dummy_cluster_num, centers = 3, nstart = 50, iter.max = 50)
-k3$size
-```
-
-En el primer Cluster, el gráfico del codo no tiene buena pinta y vemos
+El gráfico del codo no tiene buena pinta y vemos
 que no nos compensa hacer un cluster con las variables tomadas siguiendo
 el método de las k-means con la distancia euclidea. Esto se debe a la
 suavidad que hay en el gráfico del codo.
 
-Para el cluster con dummies, nos ha salido que el sistema es computacionalmente singular
-por lo que vemos que esta táctica no nos será util. 
-
-También probando sin dummies con la distancia manhattan por tener tantas binarias
-vemos que tampoco nos da un gráfico del codo con el que podamos ver algún cluster
-que nos sirva. 
-```{r}
-#Estudio del número óptimo de clústeres (Sin dummies)
-set.seed(123)
-nb <- NbClust(datos_train_cluster_num, distance = "manhattan", 
-              min.nc = 2, max.nc = 10, method = "kmeans",index = "silhouette")
-fviz_nbclust(nb)
-
-#Gráfico del codo
-set.seed(123)
-k.max <- 15
-wss <- sapply(1:k.max, function(k) {
-  kmeans(datos_train_cluster_num, centers = k, nstart = 50, iter.max = 50)$tot.withinss
-})
-
-plot(1:k.max, wss,
-     type = "b", pch = 19, frame = FALSE, 
-     xlab = "Número de clústeres K",
-     ylab = "Suma total de cuadrados intra-clúster (WSS)",
-     main = "Método del codo (Sin dummies)")
-
-
-set.seed(5865)
-k3 <- kmeans(datos_train_cluster_num, centers = 3, nstart = 50, iter.max = 50)
-k3$size
-```
-
-Vamos a seguir indagando un poco más con el conjunto de datos sin variables dummy.
+Vamos a seguir indagando un poco más con el conjunto de datos que no tiene variables 
+dummy. 
 Vamos a usar GAP y el método de la silueta. 
 
 ```{r}
@@ -1350,6 +1264,10 @@ fviz_cluster(k4, data = datos_train_cluster_num)
 ```{r}
 sil <- silhouette(k2$cluster, dist(datos_train_cluster_num))
 fviz_silhouette(sil)
+sil <- silhouette(k3$cluster, dist(datos_train_cluster_num))
+fviz_silhouette(sil)
+sil <- silhouette(k4$cluster, dist(datos_train_cluster_num))
+fviz_silhouette(sil)
 ```
 Vemos que en nuestro mejor cluster aunque las distancias son casi siempre positivas
 (significando que están bien agrupadas), pero son valores muy cercanos a 0 por lo
@@ -1371,7 +1289,99 @@ la silueta nos decía que el mejor clustering era una división en dos clases, p
 ver como se juntaban bastante ambas clases en el gráfico, con el método GAP se nos 
 confirma que la mejor opción es solo una categoría lo cual no es inutil clasificar 
 todo en un mismo conjunto. 
-## Preguntar a Carmen --> cluster con solo algunas variables tiene sentido?? 
+
+### K-menoids
+```{r}
+# Preparamos el conjunto de datos sin la variable objetivo ni 'efectos_num'
+# Conservamos los tipos de variables (numéricas, binarias, frecuencias y género favorito)
+datos_gower_cluster <- datos_train_cluster %>%
+  dplyr::select(-dplyr::any_of(c("efectos")))
+
+datos_gower_cluster<- datos_gower_cluster %>%
+  dplyr::select(-efectos_num)
+# Calculamos la matriz de disimilitudes de Gower (0 = muy similares, 1 = muy distintos)
+d_gower <- daisy(
+  datos_gower_cluster,
+  metric = "gower"
+)
+
+head(datos_gower_cluster)
+```
+```{r}
+# Evaluamos el ancho medio de la silueta para k = 2 a 10 usando PAM sobre Gower
+sil_width <- sapply(2:10, function(k) {
+  set.seed(123)
+  pam_fit <- pam(d_gower, diss = TRUE, k = k)
+  pam_fit$silinfo$avg.width
+})
+
+df_sil_gower <- data.frame(
+  k = 2:10,
+  Silueta_Media = round(sil_width, 4)
+)
+
+knitr::kable(
+  df_sil_gower,
+  row.names = FALSE,
+  caption = "Anchura media de silueta para K-medoids (PAM) con distancia de Gower"
+)
+
+# Identificamos el k óptimo (máxima silueta media)
+k_optimo <- df_sil_gower$k[which.max(df_sil_gower$Silueta_Media)]
+
+# Gráfico del método de la silueta para PAM con distancia de Gower
+ggplot(df_sil_gower, aes(x = k, y = Silueta_Media)) +
+  geom_line(color = "steelblue", linewidth = 0.9) +
+  geom_point(color = "steelblue", size = 2.5) +
+  geom_vline(xintercept = k_optimo, linetype = "dashed", color = "steelblue") +
+  scale_x_continuous(breaks = 2:10) +
+  labs(
+    title = "Número óptimo de clústeres (K-medoids / Gower)",
+    x = "Número de clústeres (k)",
+    y = "Anchura media de silueta"
+  ) +
+  theme_minimal()
+```
+```{r}
+# Ajustamos PAM para k = 2 y k = 3 (podéis ajustar k según el resultado de la silueta)
+set.seed(123)
+pam_k2 <- pam(d_gower, diss = TRUE, k = 2)
+
+set.seed(123)
+pam_k3 <- pam(d_gower, diss = TRUE, k = 3)
+
+# Tamaño de cada clúster e índices de las observaciones medoides
+pam_k2$clusinfo
+pam_k2$medoids
+
+# Gráfico de silueta para el modelo con k = 2
+sil_pam_k2 <- silhouette(pam_k2$clustering, d_gower)
+fviz_silhouette(sil_pam_k2)
+
+# Proyección 2D mediante MDS clásico sobre la distancia de Gower
+mds_pam <- as.data.frame(cmdscale(d_gower, k = 2))
+colnames(mds_pam) <- c("Dim1", "Dim2")
+mds_pam$Cluster <- factor(pam_k2$clustering)
+
+# Envolvente convexa por clúster (equivalente a ellipse.type = "convex")
+hull_pam <- mds_pam %>%
+  dplyr::group_by(Cluster) %>%
+  dplyr::slice(chull(Dim1, Dim2))
+
+ggplot(mds_pam, aes(x = Dim1, y = Dim2, color = Cluster, fill = Cluster)) +
+  geom_polygon(data = hull_pam, alpha = 0.15, linetype = "dashed") +
+  geom_point(alpha = 0.7, size = 2) +
+  labs(
+    title = "Clústeres con K-medoids (PAM) y distancia de Gower (k = 2)",
+    x = "Dimensión 1 (MDS)",
+    y = "Dimensión 2 (MDS)",
+    color = "Clúster",
+    fill = "Clúster"
+  ) +
+  theme_minimal()
+```
+
+
 ## Clustering Jerarquico
 Teniendo en cuenta los resultados que hemos ido obteniendo, vamos a trabajar con 
 los datos que no tienen como variables dummy los géneros favoritos, dejando las 
@@ -1474,8 +1484,6 @@ pltree(hc5, cex = 0.6, hang = -1, main = "Dendrogram de DIANA")
 
 ```
 
-### SOM 
-Depende del tiempo 
 
 # Aprendizaje Supervisado
 
