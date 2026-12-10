@@ -1761,7 +1761,3 @@ explican conjuntamente 53.48%(PC2=17.6%) Utilizando las tres primeras
 68.96%(PC3=15.48%) Utilizando las cuatro primeras 81.8088%(PC4=12.84%)
 Utilizando las cinco 92.76%(PC5=10.96%) Por tanto, si represento con dos
 dimensiones los datos, estaremos mostrando aprox 53.48% de la info total
-
-Preguntas a Carmen: ¿Teniendo tantas componentes principales cuantas
-dimensiones deberiamos coger? ¿Se debe incluir bpm en el pca aunq ya lo
-hayamos eliminado? ¿Se debe incluir la variable objetivo?

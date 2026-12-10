@@ -148,14 +148,15 @@ Al estar tratando las componentes principales sabemos que tendremos que
 modificar las variables categóricas en numéricas. A continuación
 explicaremos como se ha alterado cada variable.
 
-**genero_fav, plataforma:** hemos generado variables dummy, es decir,
+**genero_fav:** hemos generado variables dummy, es decir,
 variables numéricas que sirven para representar las categóricas. En este
 caso utilizamos la secuencia 0 y 1, en el caso de género favorito se
 generarán nuevas variables que representen cada género de música y en
 cada fila aparecerá 1 ó 0 dependiendo de si en el género favorito de ese
-encuestado o no respectivamente. Por oto lado, en la variable plataforma
-seguiremos un patrón similar solo que 1 representa si escucha en esa
-plataforma y 0 si no.
+encuestado o no respectivamente.
+
+**plataforma:** puesto que en el EDA habíamos observado que la variable plataforma no influía en nuestro target y, además, nos generaría numerosas variables nuevas para incluir en el PCA ya que seguiría el mismo patrón con las variables dummy que genero_fav solo que 1 representaría si escucha en esa
+plataforma y 0 si no. Para tratar de obtener unos resultados más uniformes evitando incorporar dimensiones sin utilidad, eliminaremos esta variable antes de realizar el PCA.
 
 **trabajando,instrumentista,músico,explorador,extranjero:** en el caso
 de estas cinco variables, tenemos un claro ejemplo de binariedad ya que
@@ -193,21 +194,12 @@ generos <- as.data.frame(
 )
 names(generos) <- sub("genero_fav", "genero_", names(generos))
 
-# Eliminamos la variable original y añadimos las nuevas
+# Eliminamos la variable original de genero_fav y la variable plataforma y añadimos las nuevas
 datos_pca <- cbind(
-  datos_train_imp %>% dplyr::select(-genero_fav),
+  datos_train_imp %>% dplyr::select(-genero_fav,-plataforma),
   generos
 )
 
-# Modificamos la variable plataforma
-plataformas <- as.data.frame(
-  model.matrix(~ plataforma - 1, data = datos_pca)
-)
-names(plataformas) <- sub("plataforma","plataforma_",names(plataformas))
-# Eliminamos la variable original y añadimos las nuevas
-datos_pca <- datos_pca %>%
-  dplyr::select(-plataforma) %>%
-  bind_cols(plataformas)
 
 #Modificamos las variables binarias trabajando,instrumentisra,musico,explorador,extranjero
 datos_pca <- datos_pca %>%
@@ -262,7 +254,7 @@ pca$rotation[, 1]
 
 fviz_eig(pca,
          addlabels = TRUE,
-         ncp = 47,labelsize=1.5)
+         ncp = ncol(datos_pca_final),labelsize=1.5)
 # la estandarizacion con scale() es fundamental porque k-medias se basa en distanccias, sino estandarizamos con escalas mayores podrían tener un peso excesivo en la formación de los clusters.
 
 
@@ -284,16 +276,16 @@ tabla_varianza
 
 El diagrama de barras nos ha servido para poder visualizar la varianza
 que aporta cada componente principal, apareciendo en el eje horizontal
-las 47 dimensiones (componentes principales) obtenidas, y en el eje
+las 41 dimensiones (componentes principales) obtenidas, y en el eje
 vertical el porcentaje de varianza explicada por cada componente de
 forma individual.
 
 Además, la tabla generada nos irá mostrando la varianza acumulada
 obtenida. Se ve que la primera dimensión recoge el mayor porcentaje (en
-torno al 9%) descendiendo gradualmente a lo largo del resto de
-dimensiones hasta llegar a 0% en las últimas.
+torno al 9.77%) descendiendo gradualmente a lo largo del resto de
+dimensiones hasta llegar a 0% en la última.
 
-Avanza de forma escalonada de la dimensión 11 en adelante, donde ya se
+Avanza de forma escalonada de la dimensión 10 en adelante, donde ya se
 supera el 50% acumulado, porr lo que se necesitan bastantes dimensiones
 para acumular un porcentaje alto de varianza total.
 
@@ -332,7 +324,7 @@ legend(
 
 ```
 
-De las 47 componentes principales obtenidas en el PCA, hemos
+De las 41 componentes principales obtenidas en el PCA, hemos
 seleccionado las 5 primeras para representarlas en una matriz de
 diagramas de dispersión, donde cada punto representa una observación de
 nuestro conjunto de datos y se han coloreado según la variable objetivo,
@@ -350,7 +342,7 @@ distinguir claramente los grupos según los efectos.
 
 En conclusión, al obtener estos resultados no tendría mucho sentido
 aplicar el PCA sobre nuestro conjunto de datos puesto que no se observan
-unos patrones visuales claros,y necesitaríamos 11 componentes
+unos patrones visuales claros,y necesitaríamos 10 componentes
 principales solo para obtener un 50% de la información, por lo que no
 existiría una reducción significativa de la dimensionalidad, pudiendo
 apoyar esta afirmación con lo obtenido en el diagrama. Este problema
@@ -361,22 +353,16 @@ resultado.
 
 Como solución para este problema vamos a aplicar el escalado
 multidimensional (MDS) ya que este nos permitirá trabajar también con
-las variables categóricas
+las variables categóricas aunque eliminando igualmente la variable plataforma por la misma justificación que en PCA, ya que no es influyente en nuestra variable objetivo.
 
 Utilizaremos la distancia de Gower para poder trabajar con las variables
 no numéricas y calcular similitudes entre observaciones.
 
-```{r, include=FALSE}
-datos_mds <- datos_train_imp |>
-  dplyr::select(!dplyr::any_of("efectos"))
-
-sapply(datos_mds, class)
-```
 
 ```{r, include=FALSE}
 # Seleccionamos todas las variables explicativas
 datos_mds <- datos_train_imp %>%
-  dplyr::select(-any_of(c("efectos")))
+  dplyr::select(-efectos,-plataforma)
 
 # Comprobamos los tipos de las variables
 sapply(datos_mds, class)
@@ -455,12 +441,12 @@ Para calcular los porcentajes acumulados se han seleccionado únicamente
 los autovalores positivos, que van decreciendo, esto significa que las
 primeras dimensiones tienen una mayor importancia en la representación
 de disimilitudes. Al analizar los autovalores en mayor profundidad
-observamos que la primera dimensión representa un 11.69%, la segunda
-dimensión un 8.03% obteniendo 19.72% total.
+observamos que la primera dimensión representa un 12.04%, la segunda
+dimensión un 8.41% obteniendo 20.45% total.
 
 Aplicamos el método del codo y observamos en la primera gráfica que el
 codo a partir del cual la gráfica se estabiliza sería en la dimensión 5
-ó 6, representando un 36.56% ó 40.85%.
+ó 6, representando un 37.64% ó 42.09%.
 
 ```{r}
 plot_ly(
@@ -533,13 +519,13 @@ adecuado mantener las variables originales.
 ```{r}
 
 
+dimensiones <- c(2, 3, 9, 12, 20, 26, 28)
+
 tabla_acumulada <- data.frame(
-  Dimensiones = c("2 dimensiones", "3 dimensiones",
-                  "9 dimensiones", "12 dimensiones",
-                  "20 dimensiones", "26 dimensiones",
-                  "28 dimensiones"),
-  Porcentaje = c(19.72, 26.38, 51.03, 59.02,
-                 73.45, 80.56, 82.40)
+  Dimensiones = paste(dimensiones, "dimensiones"),
+  Porcentaje = round(
+    tabla_porcentajes$Porcentaje_acumulado[dimensiones], 2
+  )
 )
 
 # Mantener el orden de las dimensiones
@@ -1007,11 +993,8 @@ posiciona como variables óptimas para conformar los factores principales
 del pca. Un segundo bloque, compuesto por estilos como el hip-hop
 (0.687), EDM (0.683), rap (0.678), jazz (0.659), gospel (0.653), folk
 (0.650) y metal (0.606), alcanzan unos valores bastante elevados (≥
-0.60) y quizá si no tuvieran la presencia de las cuatro mencionadas del
-bloque anterior, su valor subiría (SI SE ELIMINASEN LOS 4 PRIMEROS EL
-MSA DEL SEGUNDO BLOQUE BAJARIA, LO QUE SI HACE SUBIRLA ES ELIMINAR LAS
-DEL TERCER BLOQUE) . Por el contrario, el resto de géneros obtienen
-puntuaciones inferiores a 0.60, lo que sugiere una baja (ALTA)
+0.60). Por el contrario, el resto de géneros obtienen
+puntuaciones inferiores a 0.60, lo que sugiere una ala
 correlación parcial con el resto de la matriz de correlaciones, es
 decir, tienen realciones aisladas y comparten poca relación con el grupo
 general..
