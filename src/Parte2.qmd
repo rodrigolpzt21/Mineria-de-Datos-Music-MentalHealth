@@ -1140,9 +1140,7 @@ sapply(datos_train_cluster, class)
 
 Empezamos con métodos no jerárquicos. Teniendo los datos preparados para
 poder aplicar clustering, procedemos a utilizar las k-medias como primer
-acercamiento a un clustering no jerárquico. Aunque la mayoría de
-nuestros datos son binarios o categóricos quizá haya que usar mejor las
-k-medoids para usar distancia de gower en vez de la euclidea.
+acercamiento a un clustering no jerárquico.
 
 Vamos a usar un conjunto de datos sin variables dummy de los géneros
 favoritos, pues es una variable que como vimos a partir de los
@@ -1153,136 +1151,17 @@ crear esas variables dummy aumentaría demasiado la dimensionalidad de
 nuestros datos. Es por ello que continuaremos con el conjunto de datos
 sin dummies.
 
-### k-means
-
-```{r,include=FALSE}
-library(tidyverse)  #  manipilación de datos
-library(cluster)    # algoritmos de clustering 
-library(factoextra) # algoritmos de clustering & visualización
-
-
-# 3. Escalamos ambos conjuntos excluyendo factores y efectos_num
-datos_train_cluster_escalados <- datos_train_cluster %>%
-  mutate(across(where(is.numeric) & !c(efectos_num), ~ as.numeric(scale(.x))))
-```
-
-Empezamos calculando las distancias Euclídeas de nuestros datos
-escalados. Aquí no utilizamos, la matriz de distancias ya que por la
-cantidad de observaciones nos sale una matriz que no podemos interpretar
-a simple vista. Si la representasemos observaríamos una mezlca homogénea
-de dos tonos, repartida por toda la matriz sin bloques aislados, lo que
-nos confirmaría que no hay grupos evidentes a simple vista.
-
-```{r, include=FALSE}
-datos_train_cluster_num <- datos_train_cluster_escalados %>%
-  dplyr::select(where(is.numeric) & !dplyr::any_of("efectos_num"))
-distance <- get_dist(datos_train_cluster_num)
-fviz_dist(distance, gradient = list(low = "#00AFBB", mid = "white", high = "#FC4E07"))
-```
-
-Una vez preparadas y estandarizadas las variables numércias (excluyendo
-la variable respuesta por tratarse de una técnica no supervisada)
-procedemos a determinar el número óptimo de grupos (k) antes de
-construir el modelo final de agrupamiento.
-
-Usamos dos herramientas la validación automática de NbClust y el método
-del codo. Ambos análisis coinciden con que la opción más indicada es
-k=2, donde se produce la mayor caída de dispersión antes de que la curva
-se suavice de forma progresiva, lo que indica que no existen grupos
-aislados muy marcados, sino dos perfiles generales de oyentes que ahora
-validaremos con el índice de silueta y compararemos con la versión que
-incluye las dummies de `genero_fav`.
-
-```{r}
-library(NbClust)
-library(factoextra)
-#Estudio del número óptimo de clústeres (Sin dummies)
-set.seed(123)
-nb <- NbClust(datos_train_cluster_num, distance = "euclidean", 
-              min.nc = 2, max.nc = 10, method = "kmeans")
-fviz_nbclust(nb)
-
-#Gráfico del codo
-set.seed(123)
-k.max <- 15
-wss <- sapply(1:k.max, function(k) {
-  kmeans(datos_train_cluster_num, centers = k, nstart = 50, iter.max = 50)$tot.withinss
-})
-
-plot(1:k.max, wss,
-     type = "b", pch = 19, frame = FALSE, 
-     xlab = "Número de clústeres K",
-     ylab = "Suma total de cuadrados intra-clúster (WSS)",
-     main = "Método del codo (Sin dummies)"
-     )
-set.seed(5865)
-k3 <- kmeans(datos_train_cluster_num, centers = 3, nstart = 50, iter.max = 50)
-k3$size
-fviz_nbclust(datos_train_cluster_num, kmeans, method = "wss")
-
-```
-
-El gráfico del codo no tiene buena pinta y vemos que no nos compensa
-hacer un cluster con las variables tomadas siguiendo el método de las
-k-means con la distancia euclidea. Esto se debe a la suavidad que hay en
-el gráfico del codo.
-
-Vamos a seguir indagando un poco más con el conjunto de datos que no
-tiene variables dummy. Vamos a usar GAP y el método de la silueta.
-
-```{r}
-fviz_nbclust(datos_train_cluster_num, kmeans, method = "silhouette")
-```
-
-Haviendo visto el gráfico del método de la silueta, representamos los
-clusters para 2,3 y 4 centroides. Y como nos dice el gráfico de la
-silueta, la mejor opción son dos clusters ya que están mejor separados.
-Aun así vemos una gran proximidad cerca del eje 0 y no parece que vaya a
-ser muy interpretable.
-
-```{r}
-k2 <- kmeans(datos_train_cluster_num, centers = 2, nstart = 50, iter.max = 50)
-k3 <- kmeans(datos_train_cluster_num, centers = 3, nstart = 50, iter.max = 50)
-k4 <- kmeans(datos_train_cluster_num, centers = 4, nstart = 50, iter.max = 50)
-fviz_cluster(k2, data = datos_train_cluster_num)
-fviz_cluster(k3, data = datos_train_cluster_num)
-fviz_cluster(k4, data = datos_train_cluster_num)
-```
-
-```{r}
-sil <- silhouette(k2$cluster, dist(datos_train_cluster_num))
-fviz_silhouette(sil)
-sil <- silhouette(k3$cluster, dist(datos_train_cluster_num))
-fviz_silhouette(sil)
-sil <- silhouette(k4$cluster, dist(datos_train_cluster_num))
-fviz_silhouette(sil)
-```
-
-Vemos que en nuestro mejor cluster aunque las distancias son casi
-siempre positivas (significando que están bien agrupadas), pero son
-valores muy cercanos a 0 por lo que esta agrupación no es especialmente
-buena.
-
-```{r}
-set.seed(123)
-gap_stat <- clusGap(datos_train_cluster_num, FUN = kmeans, nstart = 25,
-                    K.max = 10, B = 50)
-
-print(gap_stat, method = "firstmax")
-```
-
-```{r}
-fviz_gap_stat(gap_stat)
-```
-
-El método del GAP nos afirma lo que ya sospechabamos, a pesar de que el
-método de la silueta nos decía que el mejor clustering era una división
-en dos clases, podíamos ver como se juntaban bastante ambas clases en el
-gráfico, con el método GAP se nos confirma que la mejor opción es solo
-una categoría lo cual no es inutil clasificar todo en un mismo conjunto.
-
+Además teniendo en cuenta que nuestros datos son principalmente categóricos optamos
+por usar k-menoids en vez de k-means. 
 ### K-menoids
-
+Para ello calcularemos nuestra matriz de distancia de gower, cuya distancia para
+dos observaciones se define como:
+$$d_{ij} = \frac{\sum_{k=1}^{p} w_{ijk} \, \delta_{ijk}}{\sum_{k=1}^{p} w_{ijk}}$$
+Una vez calculada la matriz de distancias, la usaremos con el método de la silueta
+para valorar el número de clusters que podremos tener. Usamos este método en particular 
+pues hemos considerado que es el que mejor se adapta a la naturaleza de nuestros datos
+(ya que este método se basa en la distancia entre observaciones y estamos usando 
+distancias de gower lo que concuerda con esa lógica).
 ```{r}
 # Preparamos el conjunto de datos sin la variable objetivo ni 'efectos_num'
 # Conservamos los tipos de variables (numéricas, binarias, frecuencias y género favorito)
@@ -1316,13 +1195,13 @@ df_sil_gower <- data.frame(
 knitr::kable(
   df_sil_gower,
   row.names = FALSE,
-  caption = "Anchura media de silueta para K-medoids (PAM) con distancia de Gower"
+  caption = "Anchura media de silueta para K-medoidsque  con distancia de Gower"
 )
 
 # Identificamos el k óptimo (máxima silueta media)
 k_optimo <- df_sil_gower$k[which.max(df_sil_gower$Silueta_Media)]
 
-# Gráfico del método de la silueta para PAM con distancia de Gower
+# Gráfico del método de la silueta con distancia de Gower
 ggplot(df_sil_gower, aes(x = k, y = Silueta_Media)) +
   geom_line(color = "steelblue", linewidth = 0.9) +
   geom_point(color = "steelblue", size = 2.5) +
@@ -1335,9 +1214,14 @@ ggplot(df_sil_gower, aes(x = k, y = Silueta_Media)) +
   ) +
   theme_minimal()
 ```
+Viendo el gráfico que nos sale, parece que la mejor opción es con k=2, siendo la 
+siguiente k=3. Aunque el ancho de la silueta en todo caso es inferior a 0,1 lo que 
+nos puede estar indicando que un clusterign de esta forma no va a ser eficiente, 
+debido a que un valor tan bajo indica una cohesión interna de los grupos debil y 
+una mala separación. 
 
 ```{r}
-# Ajustamos PAM para k = 2 y k = 3 (podéis ajustar k según el resultado de la silueta)
+# Ajustamos k-menoids para k = 2 y k = 3 (podéis ajustar k según el resultado de la silueta)
 set.seed(123)
 pam_k2 <- pam(d_gower, diss = TRUE, k = 2)
 
@@ -1366,7 +1250,138 @@ ggplot(mds_pam, aes(x = Dim1, y = Dim2, color = Cluster, fill = Cluster)) +
   geom_polygon(data = hull_pam, alpha = 0.15, linetype = "dashed") +
   geom_point(alpha = 0.7, size = 2) +
   labs(
-    title = "Clústeres con K-medoids (PAM) y distancia de Gower (k = 2)",
+    title = "Clústeres con K-medoids  y distancia de Gower (k = 2)",
+    x = "Dimensión 1 (MDS)",
+    y = "Dimensión 2 (MDS)",
+    color = "Clúster",
+    fill = "Clúster"
+  ) +
+  theme_minimal()
+```
+El cluster con k=2, nos da una división más o menos equilibrada pero no nos sirve 
+como único factor para ver si es un buen cluster, más teniendo en cuenta los valores
+que daba en el gráfico de la silueta. 
+
+La distancia media entre todos los miembros del clúster y su medoide vale $0.2625$
+(clúster 1) y $0.2560$ (clúster 2), que son valores más o menos moderados, pero 
+si nos fijamos en la separación, la distancia mínima desde un punto de un clúster 
+hasta el clúster más cercano es de 0,08, que es bastante menor que la distancia interna,
+siendo otra señal de que no es un clúster muy útil. 
+
+Otros datos a analizar del resultado son que la persona más distante a su medoide dentro 
+del grupo está a $0.4970$ (clúster 1) y $0.5571$ (clúster 2) y que la mayor distancia
+entre dos personas cualesquiera del mismo clúster vale $0.7007$ y $0.7613$, por lo 
+que en ambos clusters hay casos bastante distantes entre sí. 
+
+Finalmente tenemos que la media de la anchura de la silueta es menor a 0,1 en ambos 
+casos, siendo un valor cercano a 0 por lo que parece ser que no se ve de forma clara 
+que el cluster separe bien en grupos. Esto lo podemos apreciar en el plot de la 
+silueta, en el que los valores no superan el 0,25 y tenemos en ambos clusters casos
+de valores negativos indicando que tenemos casos en los que hay observaciones que 
+pueden estar mal clasificadas.
+
+Luego en el gráfico de la representación del cluster, si que vemos solapamiento 
+aunque es normal teniendo en cuenta que se están intentando representar los datos
+que tienen más de 20 variables con solo dos dimensiones. 
+
+
+```{r}
+# Variables de frecuencia (f_*) y salud mental
+vars_freq_salud <- c(
+  "ansiedad", "depresion", "insomnio", "ocd"
+  ,
+  grep("^f_", names(datos_gower_cluster), value = TRUE)
+)
+
+perfil_freq_salud <- datos_gower_cluster %>%
+  dplyr::select(dplyr::all_of(vars_freq_salud)) %>%
+  dplyr::mutate(dplyr::across(everything(), ~ as.numeric(scale(.x)))) %>%
+  dplyr::mutate(Cluster = factor(pam_k2$clustering)) %>%
+  tidyr::pivot_longer(
+    cols = -Cluster,
+    names_to = "Variable",
+    values_to = "Valor_Estandarizado"
+  ) %>%
+  dplyr::group_by(Cluster, Variable) %>%
+  dplyr::summarise(
+    Media = mean(Valor_Estandarizado, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+ggplot(perfil_freq_salud, aes(x = Variable, y = Media, fill = Cluster)) +
+  geom_col(position = "dodge", width = 0.7) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray40") +
+  coord_flip() +
+  labs(
+    title = "Perfil estandarizado: frecuencias musicales y salud mental",
+    x = NULL,
+    y = "Media estandarizada (z-score)",
+    fill = "Clúster"
+  ) +
+  theme_minimal()
+```
+##Preguntar a carmen si le parece suficiente diferencia
+```{r}
+# Variables binarias de hábitos (0/1)
+vars_habitos <- c(
+  "trabajando", "instrumentista", "musico", "explorador", "extranjero"
+)
+
+perfil_habitos <- datos_gower_cluster %>%
+  dplyr::select(dplyr::any_of(vars_habitos)) %>%
+  dplyr::mutate(dplyr::across(everything(), ~ as.numeric(scale(.x)))) %>%
+  dplyr::mutate(Cluster = factor(pam_k2$clustering)) %>%
+  tidyr::pivot_longer(
+    cols = -Cluster,
+    names_to = "Variable",
+    values_to = "Valor_Estandarizado"
+  ) %>%
+  dplyr::group_by(Cluster, Variable) %>%
+  dplyr::summarise(
+    Media = mean(Valor_Estandarizado, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+ggplot(perfil_habitos, aes(x = Variable, y = Media, fill = Cluster)) +
+  geom_col(position = "dodge", width = 0.65) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray40") +
+  coord_flip() +
+  labs(
+    title = "Perfil estandarizado: hábitos binarios por clúster",
+    x = NULL,
+    y = "Media estandarizada (z-score)",
+    fill = "Clúster"
+  ) +
+  theme_minimal()
+```
+Viendo los resultados de las medias estandarizadas de los clusters no somos capaces
+de ver una división clara entre los dos clusters, sumandole lo visto con anterioridad
+concluimos por ahora que k-menoids no nos da una buena estructura de cluster
+
+```{r}
+set.seed(123)
+pam_k3 <- pam(d_gower, diss = TRUE, k = 3)
+# Tamaño de cada clúster e índices de los medoides para k = 3
+pam_k3$clusinfo
+pam_k3$medoids
+
+# Gráfico de silueta para k = 3
+sil_pam_k3 <- silhouette(pam_k3$clustering, d_gower)
+fviz_silhouette(sil_pam_k3)
+
+# Proyección 2D mediante MDS para k = 3 (reutilizando las coordenadas ya calculadas)
+mds_pam_k3 <- mds_pam %>%
+  dplyr::mutate(Cluster = factor(pam_k3$clustering))
+
+hull_pam_k3 <- mds_pam_k3 %>%
+  dplyr::group_by(Cluster) %>%
+  dplyr::slice(chull(Dim1, Dim2))
+
+ggplot(mds_pam_k3, aes(x = Dim1, y = Dim2, color = Cluster, fill = Cluster)) +
+  geom_polygon(data = hull_pam_k3, alpha = 0.15, linetype = "dashed") +
+  geom_point(alpha = 0.7, size = 2) +
+  labs(
+    title = "Clústeres con K-medoids (PAM) y distancia de Gower (k = 3)",
     x = "Dimensión 1 (MDS)",
     y = "Dimensión 2 (MDS)",
     color = "Clúster",
@@ -1377,13 +1392,11 @@ ggplot(mds_pam, aes(x = Dim1, y = Dim2, color = Cluster, fill = Cluster)) +
 
 ## Clustering Jerarquico
 
-Teniendo en cuenta los resultados que hemos ido obteniendo, vamos a
-trabajar con los datos que no tienen como variables dummy los géneros
-favoritos, dejando las frecuencias y las variables de si o no en su
-forma numérica para esta sección.
-
+Viendo que no hemos conseguido una buena división siguiendo un Clustering no 
+jerárquico vamos a probar con clustering jerárquico esta vez. 
 ```{r,include=FALSE}
 #quitamos la variable respuesta 
+head(datos_train_imp)
 datos_aglomerativo <- datos_train_imp  %>% dplyr::select(-efectos)
 datos_aglomerativo <- datos_aglomerativo  %>%dplyr::select(-plataforma)
  datos_aglomerativo  <- datos_aglomerativo %>%
@@ -1406,83 +1419,347 @@ datos_aglomerativo <- datos_aglomerativo  %>%dplyr::select(-plataforma)
  head(datos_aglomerativo)
 ```
 
-###Aglomerativo **EStamos usando la euclidea en estos coefs, depende de
-lo que diga carmen activr y valorar con d, diss = TRUE para distancia
-gower**
+###Aglomerativo 
 
 ```{r}
 library(stats)
 library(cluster)
+d_gower <- daisy(
+  datos_aglomerativo ,
+  metric = "gower"
+)
 # Métodos evaluados
 m <- c( "average", "single", "complete", "ward")
 names(m) <- c( "average", "single", "complete", "ward")
 
 # Función para calcular el coeficiente de agrupamiento
 ac <- function(x) {
-  agnes(datos_aglomerativo, method = x)$ac
+  agnes(d_gower, diss = TRUE, method = x)$ac
 }
 
 map_dbl(m, ac)
 ```
-
 Viendo los coeficientes aglomerativos para los distintos métodos, los
 dos más próximos a 1 y que por tanto sugieren las estructuras de
 agrupamiento más fuertes son el método ward seguido del método complete.
 
+Analicemos primero por tanto el método ward
+
 ```{r}
-# Matriz de disimilaridades
-d <- daisy(datos_aglomerativo, metric = "gower")
+hc1 <- agnes(d_gower, diss = TRUE, method = "ward" )
+
+# Drendrograma
+pltree(hc1, cex = 0.6, hang = -1, main = "Dendrograma de AGNES") 
+
+```
+```{r, include=false}
+# Probamos los cortes candidatos en hc1 y vemos el tamaño de cada grupo
+for (k in c(2, 3, 4)) {
+  cat("\n--- k =", k, "---\n")
+  print(table(cutree(as.hclust(hc1), k = k)))
+}
+```
+Viendo el dendograma que nos sale, vamos a probar primero con un corte en altura 2
+de forma que nos queden dos grupos siguiendo este tipo de agrupación, otro posible 
+corte es un poco más abajo entre el 1,6 y 1,7 con un corte que nos dejaría 3 grupos.
+
+
+
+```{r}
+library(cluster)
+library(factoextra)
+
+# Convertimos hc1 a hclust para cortar con cutree()
+hc1_dend <- as.hclust(hc1)
+
+# 1. Asignación a clústeres para k = 2 y k = 3
+grupos_k2 <- cutree(hc1_dend, k = 2)
+grupos_k3 <- cutree(hc1_dend, k = 3)
+
+# 2. Calculamos los objetos de silueta sobre la matriz de disimilitudes
+sil_k2 <- silhouette(grupos_k2, d)
+sil_k3 <- silhouette(grupos_k3, d)
+
+# 3. Comparamos la anchura media de silueta global
+cat("Silueta media k = 2:", round(mean(sil_k2[, 3]), 4), "\n")
+cat("Silueta media k = 3:", round(mean(sil_k3[, 3]), 4), "\n")
+
+# 4. Gráficos de silueta para cada candidato
+fviz_silhouette(sil_k2) +
+  labs(title = "Silueta Jerárquico (Ward, k = 2)")
+
+fviz_silhouette(sil_k3) +
+  labs(title = "Silueta Jerárquico (Ward, k = 3)")
+```
+Al igual que nos ha pasado con los k-menoids, nos salen unas anchuras medias por 
+debajo de 0,1 lo que indica que los bloques no están muy separados entre si y viene
+siendo una partición debil. En los gráficos podemos ver como tanto para K=2 como 
+k=3, la anchura de las observaciones es baja, teniendo bastantes observaciones con
+valores negativos.
+
+Vamos a quedarnos así con el cluster que parece tener más separación (k=2) y 
+vamos a ver si podemos obtener una interpretación clara de este. 
+```{r}
+library(factoextra)
+
+# 1. Reducimos la matriz de distancias de Gower (d_gower) a 2 dimensiones (MDS)
+coords_mds <- as.data.frame(cmdscale(d_gower, k = 2))
+colnames(coords_mds) <- c("Dim1", "Dim2")
+
+# 2. Dibujamos el Cluster plot con envolventes convexas
+fviz_cluster(
+  list(data = coords_mds, cluster = grupos_k2),
+  geom = "point",
+  ellipse.type = "convex",
+  show.clust.cent = TRUE,
+  main = "Cluster plot - Jerárquico (Ward + Gower, k = 2)",
+  ggtheme = theme_grey()
+)
+```
+
+
+```{r}
+library(dplyr)
+library(tidyr)
+library(knitr)
+
+# 1. Calculamos solo el tamaño (n) y las medias de cada variable por clúster
+resumen_compacto <- perfil_df %>%
+  group_by(cluster) %>%
+  summarise(
+    n = n(),
+    across(where(is.numeric) & !c(n), ~ round(mean(.x, na.rm = TRUE), 2)),
+    .groups = "drop"
+  ) %>%
+  # 2. Transponemos: variables en filas, clústeres en columnas
+  pivot_longer(
+    cols = -cluster,
+    names_to = "Variable",
+    values_to = "Media"
+  ) %>%
+  pivot_wider(
+    names_from = cluster,
+    values_from = Media,
+    names_prefix = "Cluster_"
+  ) %>%
+  # 3. Añadimos la diferencia (Cluster 1 - Cluster 2) para detectar rápido qué distingue a cada grupo
+  mutate(Diferencia = round(Cluster_1 - Cluster_2, 2))
+
+kable(
+  resumen_compacto,
+  col.names = c("Variable", "Clúster 1 (Media)", "Clúster 2 (Media)", "Diferencia (C1 - C2)"),
+  caption = "Comparación de medias por clúster (Ward + Gower, k = 2)"
+)
+```
+
+El cluster uno podríamos decir que es un grupo algo más joven con mayor número de 
+horas diarias de música Destaca claramente por encima del Clúster 2 en géneros como R&B (f_ryb: $2.66$ vs. $0.67$, $+1.99$), Hip Hop ($2.77$ vs. $0.90$, $+1.87$), Rap ($2.72$ vs. $0.88$, $+1.84$), Pop ($3.83$ vs. $2.17$, $+1.66$), Lo-fi ($2.03$ vs. $0.66$, $+1.37$) y K-pop ($1.51$ vs. $0.27$, $+1.24$), además de f_edm ($+0.73$), f_jazz ($+0.73$) y f_latin ($+0.70$).
+
+Mientras que el segundo es algo más mayor con Su rasgo diferencial más claro en frecuencias es el Metal (f_metal: $2.56$ vs. $1.44$, diferencia de $-1.12$), con ligeras ventajas también en Rock (f_rock: $3.36$ vs. $3.07$, $-0.29$) y Clásica (f_clasica: $2.13$ vs. $1.87$, $-0.26$)
+
+Las diferencias entre estos clusters en salud mental es poco significativa.
+#Preguntar a carmen si le parece suficiente como para que sea interpretable o no vale
++ si hay que chocarlo con lo otro 
+
+```{r,include=FALSE}
+
+#los chocamos? 
+library(dplyr)
+library(knitr)
+
+# Tabla de contingencia entre el clúster (k = 2) y la variable respuesta 'efectos'
+tabla_efectos <- table(
+  Cluster = grupos_k2,
+  Efectos = datos_train_imp$efectos
+)
+
+# Porcentajes por fila (dentro de cada clúster)
+prop_efectos <- round(prop.table(tabla_efectos, margin = 1) * 100, 1)
+
+kable(tabla_efectos, caption = "Frecuencias absolutas de efectos por clúster (Ward + Gower, k = 2)")
+kable(prop_efectos, caption = "Distribución porcentual de efectos dentro de cada clúster (%)")
+```
+
+
+
+
+
+
+```{r,include=FALSE}
 
 # Clustering jerárquico usando enlace completo
-hc1 <- hclust(d, method = "complete" )
+hc3 <- hclust(d_gower, diss = TRUE, method = "complete" )
 
 # Dendrograma
-plot(hc1, cex = 0.6, hang = -1)
+plot(hc3, cex = 0.6, hang = -1)
 ```
 
-```{r}
-hc2 <- agnes(datos_aglomerativo, method = "ward" )
-
-# Drendrograma
-pltree(hc2, cex = 0.6, hang = -1, main = "Dendrograma de AGNES") 
-```
-
-```{r}
-hc3 <- agnes(d, diss = TRUE, method = "ward" )
-
-# Drendrograma
-pltree(hc3, cex = 0.6, hang = -1, main = "Dendrograma de AGNES") 
-
-```
-
-###Dudas carmen sobre interpretar resultados y usar gower o euclidea etc
 
 ### Divisivo
 
 ```{r}
 # Clustering jerárquico divisivo
-hc4 <- diana(datos_aglomerativo)
+hc4 <- diana(d_gower, diss = TRUE)
 
-# Coeficiente de división; cantidad de estructura de agrupación encontrada
-hc4$dc
+# Coeficiente divisivo (mide la estructura de agrupamiento encontrada, entre 0 y 1)
+cat("Coeficiente divisivo (DC):", round(hc4$dc, 4), "\n")
 
-## [1] 0.8542413
-# Drendrograma
-pltree(hc4, cex = 0.6, hang = -1, main = "Dendrogram de DIANA")
+# 2. Dendrograma divisivo (sin etiquetas inferiores para evitar solapamiento)
+pltree(
+  hc4,
+  labels = FALSE,
+  hang = -1,
+  main = "Dendrograma Jerárquico Divisivo (DIANA + Gower)",
+  xlab = "",
+  sub = ""
+)
 ```
 
 ```{r}
-# Clustering jerárquico divisivo
-hc5 <- diana(d, diss = TRUE)
 
-# Coeficiente de división; cantidad de estructura de agrupación encontrada
-hc5$dc
+library(cluster)
+library(factoextra)
 
+# Función auxiliar para cortar hc4 en k clústeres dentro de fviz_nbclust()
+cortar_hc4 <- function(x, k) {
+  list(cluster = cutree(as.hclust(hc4), k = k))
+}
 
-# Drendrograma
-pltree(hc5, cex = 0.6, hang = -1, main = "Dendrogram de DIANA")
-
+fviz_nbclust(
+  x = as.matrix(d_gower),
+  FUNcluster = cortar_hc4,
+  method = "silhouette",
+  diss = d_gower,
+  k.max = 10
+) +
+  labs(
+    title = "Número óptimo de clústeres - Divisivo hc4 (DIANA + Gower)",
+    subtitle = "Anchura media de silueta según k"
+  )
 ```
+Vemos que el óptimo parece ser k=2 de nuevo. 
+
+#Carmen con o sin porcentaje? tuve que calcularlo a parte, indica algo lo del pca? 
+
+```{r}
+library(cluster)
+library(factoextra)
+
+hc4_dend <- as.hclust(hc4)
+
+hc4_k2 <- cutree(hc4_dend, k = 2)
+hc4_k3 <- cutree(hc4_dend, k = 3)
+
+sil_hc4_k2 <- silhouette(hc4_k2, d_gower)
+sil_hc4_k3 <- silhouette(hc4_k3, d_gower)
+
+cat("Silueta media hc4 (k = 2):", round(mean(sil_hc4_k2[, 3]), 4), "\n")
+cat("Silueta media hc4 (k = 3):", round(mean(sil_hc4_k3[, 3]), 4), "\n")
+
+fviz_silhouette(sil_hc4_k2) +
+  labs(title = "Silueta Jerárquico Divisivo hc4 (DIANA + Gower, k = 2)")
+
+fviz_silhouette(sil_hc4_k3) +
+  labs(title = "Silueta Jerárquico Divisivo hc4 (DIANA + Gower, k = 3)")
+
+coords_mds <- as.data.frame(cmdscale(d_gower, k = 2))
+colnames(coords_mds) <- c("Dim1", "Dim2")
+
+fviz_cluster(
+  list(data = coords_mds, cluster = hc4_k2),
+  geom = "point",
+  ellipse.type = "convex",
+  show.clust.cent = TRUE,
+  main = "Cluster plot - Divisivo hc4 (DIANA + Gower, k = 2)",
+  ggtheme = theme_grey()
+)
+
+fviz_cluster(
+  list(data = coords_mds, cluster = hc4_k3),
+  geom = "point",
+  ellipse.type = "convex",
+  show.clust.cent = TRUE,
+  main = "Cluster plot - Divisivo hc4 (DIANA + Gower, k = 3)",
+  ggtheme = theme_grey()
+)
+
+mds_res <- cmdscale(d_gower, k = 2, eig = TRUE)
+coords_mds <- as.data.frame(mds_res$points)
+colnames(coords_mds) <- c("Dim1", "Dim2")
+
+eig_pos <- pmax(mds_res$eig, 0)
+var_exp <- round(eig_pos[1:2] / sum(eig_pos) * 100, 1)
+
+fviz_cluster(
+  list(data = coords_mds, cluster = hc4_k2),
+  geom = "point",
+  ellipse.type = "convex",
+  show.clust.cent = TRUE,
+  main = "Cluster plot - Divisivo hc4 (DIANA + Gower, k = 2)",
+  xlab = paste0("Dim1 (", var_exp[1], "%)"),
+  ylab = paste0("Dim2 (", var_exp[2], "%)"),
+  ggtheme = theme_grey()
+)
+```
+
+* **Anchura media de silueta:** la partición con $k = 2$ alcanza la mayor anchura media de silueta ($0.1264$), superando a $k = 3$ ($0.0946$) y mejorando los valores obtenidos previamente con Ward ($0.0936$) y K-medoids ($\approx 0.0836$).
+
+* **Equilibrio y cohesión en $k = 2$:** se obtienen dos grupos con tamaños razonables ($159$ observaciones [$41.6\%$] en el Clúster 1 y $223$ [$58.4\%$] en el Clúster 2) y siluetas medias similares y positivas ($0.12$ y $0.13$, respectivamente), sin apenas observaciones con valores negativos en la frontera.
+
+* **Comportamiento en $k = 3$:** dividir el segundo grupo en dos subconjuntos ($85$ y $138$ observaciones, manteniendo el primero en $159$) reduce la silueta media global a $0.0946$, rebaja la silueta del Clúster 1 a $0.08$ con presencia de barras negativas y muestra un solapamiento notable entre los polígonos de los grupos 2 y 3 en el *cluster plot* sobre MDS.
+
+* **Representación visual en $k = 2$:** en el *cluster plot* con coordenadas MDS las envolventes convexas de ambos grupos quedan dispuestas de forma contigua a lo largo de la primera dimensión sin apenas cruce entre polígonos, aunque los puntos mantienen proximidad continua en la zona central, reflejando una separación moderada en el espacio original de variables mixtas.
+
+Por tanto, se descarta $k = 3$ y se selecciona **$k = 2$** en `hc4` como partición de referencia.
+
+```{r}
+library(dplyr)
+library(tidyr)
+library(knitr)
+
+# 1. Asignamos los clústeres de hc4 (k = 2) a la tabla de perfiles
+perfil_hc4 <- datos_aglomerativo %>%
+  mutate(cluster = factor(hc4_k2))
+
+# 2. Calculamos tamaño (n) y medias numéricas por clúster, transponemos y añadimos diferencia
+resumen_hc4_compacto <- perfil_hc4 %>%
+  group_by(cluster) %>%
+  summarise(
+    n = n(),
+    across(where(is.numeric) & !c(n), ~ round(mean(.x, na.rm = TRUE), 2)),
+    .groups = "drop"
+  ) %>%
+  pivot_longer(
+    cols = -cluster,
+    names_to = "Variable",
+    values_to = "Media"
+  ) %>%
+  pivot_wider(
+    names_from = cluster,
+    values_from = Media,
+    names_prefix = "Cluster_"
+  ) %>%
+  mutate(Diferencia = round(Cluster_1 - Cluster_2, 2))
+
+kable(
+  resumen_hc4_compacto,
+  col.names = c("Variable", "Clúster 1 (Media)", "Clúster 2 (Media)", "Diferencia (C1 - C2)"),
+  caption = "Comparación de medias por clúster (hc4: DIANA + Gower, k = 2)"
+)
+```
+
+En la caracterización de los dos grupos de `hc4` ($k = 2$), el **Clúster 1** ($n = 159$, $41.6\%$) reúne a participantes más jóvenes ($21.79$ frente a $25.19$ años) y con mayor tiempo diario de escucha ($4.32$ frente a $3.26$ horas), además de valores superiores en `explorador` ($0.87$ vs. $0.61$) y `extranjero` ($0.79$ vs. $0.38$). A nivel de géneros, este grupo destaca claramente por encima del Clúster 2 en R&B ($3.29$ vs. $0.94$), Hip Hop ($3.33$ vs. $1.17$), Rap ($3.26$ vs. $1.16$), Lo-fi ($2.47$ vs. $0.84$), K-pop ($1.89$ vs. $0.44$) y Pop ($4.01$ vs. $2.63$).
+
+Por su parte, el **Clúster 2** ($n = 223$, $58.4\%$) presenta mayor edad media ($25.19$ años), una proporción algo mayor de `instrumentista` ($0.38$ vs. $0.23$) y frecuencias superiores en Metal ($2.29$ vs. $1.25$) y Rock ($3.46$ vs. $2.79$). En las variables de salud mental, el Clúster 1 registra medias algo más altas en `ansiedad` ($6.24$ vs. $5.57$), `depresion` ($5.11$ vs. $4.64$), `ocd` ($2.96$ vs. $2.61$) e `insomnio` ($3.68$ vs. $3.38$), aunque las diferencias son moderadas.
+
+En conjunto, aunque el clustering divisivo `hc4` en $k = 2$ mejora la silueta media ($0.1264$) y el equilibrio de los grupos respecto a las particiones anteriores, el valor de silueta sigue siendo bajo y los perfiles reflejan tendencias descriptivas sobre una estructura continua más que clústeres compactos y aislados, por lo que no se emplean como segmentación definitiva y se pasa al aprendizaje supervisado.
+
+
+*Conclusión general del análisis de clustering*
+
+A lo largo de la exploración no supervisada se han evaluado distintas aproximaciones sobre el conjunto de datos mixtos —incluyendo métodos particionales y jerárquicos, tanto aglomerativos como divisivos . Aunque el enfoque divisivo con $k = 2$ ofrece la partición más equilibrada y con mayor silueta media de las analizadas, el valor global sigue siendo modesto, las observaciones mantienen una continuidad espacial sin huecos claros en la proyección MDS y las diferencias en las variables de salud mental son moderadas.
+
+En conjunto, los resultados indican que la muestra no se organiza en clústeres compactos y bien diferenciados, sino en una estructura continua con solapamiento entre perfiles. Por ello, se descarta utilizar estos grupos como una segmentación estructural definitiva y se toma esta conclusión como punto de partida para abordar el estudio mediante aprendizaje supervisado sobre la variable objetivo `efectos`.
 
 # Aprendizaje Supervisado
 
