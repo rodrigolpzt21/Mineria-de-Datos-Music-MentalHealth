@@ -174,12 +174,12 @@ relacionadas a números mayores. Aun así, somos conscientes de que
 asignarles valores a las categorías hace que les demos una
 interpretación de forma indirecta. (Por ejemplo, si asignamos el valor 2
 a una categoría A y el valor 4 a una categoría B, estamos diciendo de
-forma indirecta que ser de la categoría B es el
-doble que ser de la categoría A). Por ello hemos visto adecuado asignar
-los siguientes valores: Never es 0, como implica no escuchar nunca un
-género es adecuado ya que si las siguientes categorías tienen otros
-números positivos realmente aunque hay una distancia no hay una relación
-de multiplicidad pues por mucho que multipliques 0 sigue siendo 0. Luego
+forma indirecta que ser de la categoría B es el doble que ser de la
+categoría A). Por ello hemos visto adecuado asignar los siguientes
+valores: Never es 0, como implica no escuchar nunca un género es
+adecuado ya que si las siguientes categorías tienen otros números
+positivos realmente aunque hay una distancia no hay una relación de
+multiplicidad pues por mucho que multipliques 0 sigue siendo 0. Luego
 respecto a las otras tres categorias rarely, sometimes y very frequently
 , consideramos que tienen una distancia equitativa entre ellas y por
 ello les asignamos los valores 1, 3 y 5 respectivamente.
@@ -577,13 +577,13 @@ ggplot(tabla_acumulada, aes(x = Porcentaje, y = Dimensiones)) +
 
 ```
 
-##Reducción sobre las variables frecuencia 
+##Reducción sobre las variables frecuencia
 
-Realizaremos a continuación el escalado multidimensional exclusivamente sobre las frecuencias de
-escucha de los géneros, utilizando de nuevo la distancia de Gower,
-buscando identificar posibles patrones en el consumo de música y
-descubrir si existen perfiles de oyentes con preferencias similares.
-Primeramente tomamos únicamente las variables de frecuencia.
+Realizaremos a continuación el escalado multidimensional exclusivamente
+sobre las frecuencias de escucha de los géneros, utilizando de nuevo la
+distancia de Gower, buscando identificar posibles patrones en el consumo
+de música y descubrir si existen perfiles de oyentes con preferencias
+similares. Primeramente tomamos únicamente las variables de frecuencia.
 
 ```{r , include=FALSE}
 # Seleccionamos únicamente las frecuencias musicales
@@ -813,8 +813,8 @@ apreciando un considerable solapamiento entre las distintas categorías
 aunque se pueden apreciar algunos géneros que aparecen más cercanos como
 el Rock y el Metal no existe una tendencia clara. Esto podría indicar
 que el género de música no determina patrones en los individuos. No
-obstante, al estar representando dos dimensiones que aportan entorno
-al 28% no podemos determinar todavía que no existan patrones.
+obstante, al estar representando dos dimensiones que aportan entorno al
+28% no podemos determinar todavía que no existan patrones.
 
 Como todavía no sabemos con certeza que exista algún patrón, vamos a
 analizar qué géneros musicales están asociadas a las seis primeras
@@ -836,7 +836,8 @@ tienden a escuchar con mayor frecuencia Metal (0.77), Rock (0.75), Folk
 (0.64). Se ha utilizado esta correlación debido al carácter ordinal de
 las variables frecuencia. En caso de la dimensión 3 donde aparece un
 valor negativo significará que los individuos con coordenadas mas bajas
-tendrán tendencia a escuchar música clásica (-0.71). Para visualizarlo mejor se ha realizado también un mapa de calor.
+tendrán tendencia a escuchar música clásica (-0.71). Para visualizarlo
+mejor se ha realizado también un mapa de calor.
 
 ```{r}
 # Calculamos la correlación de Spearman
@@ -934,6 +935,7 @@ mantener todas las variables originales para los análisis posteriores,
 preservando toda la información.
 
 ## Prueba Vamos a probar a hacer PCA sobre nuestras variables frecuencia.
+
 Vamos a utilizar el test de KMO, pues sirve para saber si nuestros datos
 son adecuados para hacer un análisis factorial de la dimensionalidad.
 Luego su comparación global con variables permite evaluar diferencias o
@@ -1006,11 +1008,13 @@ del pca. Un segundo bloque, compuesto por estilos como el hip-hop
 (0.687), EDM (0.683), rap (0.678), jazz (0.659), gospel (0.653), folk
 (0.650) y metal (0.606), alcanzan unos valores bastante elevados (≥
 0.60) y quizá si no tuvieran la presencia de las cuatro mencionadas del
-bloque anterior, su valor subiría
-(SI SE ELIMINASEN LOS 4 PRIMEROS EL MSA DEL SEGUNDO BLOQUE BAJARIA, LO QUE SI HACE SUBIRLA ES ELIMINAR LAS DEL TERCER BLOQUE)
-. Por el contrario, el resto de géneros
-obtienen puntuaciones inferiores a 0.60, lo que sugiere una baja (ALTA)
-correlación parcial con el resto de la matriz de correlaciones, es decir, tienen realciones aisladas y comparten poca relación con el grupo general..
+bloque anterior, su valor subiría (SI SE ELIMINASEN LOS 4 PRIMEROS EL
+MSA DEL SEGUNDO BLOQUE BAJARIA, LO QUE SI HACE SUBIRLA ES ELIMINAR LAS
+DEL TERCER BLOQUE) . Por el contrario, el resto de géneros obtienen
+puntuaciones inferiores a 0.60, lo que sugiere una baja (ALTA)
+correlación parcial con el resto de la matriz de correlaciones, es
+decir, tienen realciones aisladas y comparten poca relación con el grupo
+general..
 
 ```{r, include=FALSE}
 #por si quisieramos mostrarla
@@ -1092,7 +1096,14 @@ p_var <- ggplot(df_pca_res, aes(x = Componente)) +
 
 p_scree + p_var
 ```
-A partir de estos resultados podemos concluir que el PCA nos ha proporcionado una posible reducción dimensionalidad, puesto que la información no está tan dispersa en las distintas dimensiones como hemos visto en el PCA anterior que habíamos hecho para todas las variables. En este caso podemos obtener hasta un 63,54% de la información con tan solo seis dimensiones, pudiendo considerar una reducción significante de la dimensionalidad.
+
+A partir de estos resultados podemos concluir que el PCA nos ha
+proporcionado una posible reducción dimensionalidad, puesto que la
+información no está tan dispersa en las distintas dimensiones como hemos
+visto en el PCA anterior que habíamos hecho para todas las variables. En
+este caso podemos obtener hasta un 63,54% de la información con tan solo
+seis dimensiones, pudiendo considerar una reducción significante de la
+dimensionalidad.
 
 # Clustering
 
@@ -1146,19 +1157,21 @@ sapply(datos_train_cluster, class)
 
 Empezamos con métodos no jerárquicos. Teniendo los datos preparados para
 poder aplicar clustering, procedemos a utilizar las k-medias como primer
-acercamiento a un clustering no jerárquico. Aunque la mayoría de nuestros datos
-son binarios o categóricos quizá haya que usar mejor las k-medoids para usar 
-distancia de gower en vez de la euclidea. 
+acercamiento a un clustering no jerárquico. Aunque la mayoría de
+nuestros datos son binarios o categóricos quizá haya que usar mejor las
+k-medoids para usar distancia de gower en vez de la euclidea.
 
-Vamos a usar un conjunto de datos sin variables dummy de los géneros favoritos, 
-pues es una variable que como vimos a partir de los resultados del análisis 
-exploratorio, además de lo probado en la reducción de la dimensionalidad, 
-observamos que la variable `genero_fav` no separaba por sí sola patrones
-claros de comportamientono, además crear esas variables dummy aumentaría demasiado
-la dimensionalidad de nuestros datos. Es por ello que continuaremos con el
-conjunto de datos sin dummies. 
+Vamos a usar un conjunto de datos sin variables dummy de los géneros
+favoritos, pues es una variable que como vimos a partir de los
+resultados del análisis exploratorio, además de lo probado en la
+reducción de la dimensionalidad, observamos que la variable `genero_fav`
+no separaba por sí sola patrones claros de comportamientono, además
+crear esas variables dummy aumentaría demasiado la dimensionalidad de
+nuestros datos. Es por ello que continuaremos con el conjunto de datos
+sin dummies.
 
 ### k-means
+
 ```{r,include=FALSE}
 library(tidyverse)  #  manipilación de datos
 library(cluster)    # algoritmos de clustering 
@@ -1173,10 +1186,9 @@ datos_train_cluster_escalados <- datos_train_cluster %>%
 Empezamos calculando las distancias Euclídeas de nuestros datos
 escalados. Aquí no utilizamos, la matriz de distancias ya que por la
 cantidad de observaciones nos sale una matriz que no podemos interpretar
-a simple vista.
-Si la representasemos observaríamos una mezlca homogénea de dos tonos,
-repartida por toda la matriz sin bloques aislados, lo que nos confirmaría que no hay
-grupos evidentes a simple vista. 
+a simple vista. Si la representasemos observaríamos una mezlca homogénea
+de dos tonos, repartida por toda la matriz sin bloques aislados, lo que
+nos confirmaría que no hay grupos evidentes a simple vista.
 
 ```{r, include=FALSE}
 datos_train_cluster_num <- datos_train_cluster_escalados %>%
@@ -1227,25 +1239,24 @@ fviz_nbclust(datos_train_cluster_num, kmeans, method = "wss")
 
 ```
 
+El gráfico del codo no tiene buena pinta y vemos que no nos compensa
+hacer un cluster con las variables tomadas siguiendo el método de las
+k-means con la distancia euclidea. Esto se debe a la suavidad que hay en
+el gráfico del codo.
 
-El gráfico del codo no tiene buena pinta y vemos
-que no nos compensa hacer un cluster con las variables tomadas siguiendo
-el método de las k-means con la distancia euclidea. Esto se debe a la
-suavidad que hay en el gráfico del codo.
-
-Vamos a seguir indagando un poco más con el conjunto de datos que no tiene variables 
-dummy. 
-Vamos a usar GAP y el método de la silueta. 
+Vamos a seguir indagando un poco más con el conjunto de datos que no
+tiene variables dummy. Vamos a usar GAP y el método de la silueta.
 
 ```{r}
 fviz_nbclust(datos_train_cluster_num, kmeans, method = "silhouette")
 ```
 
-Haviendo visto el gráfico del método de la silueta, representamos los clusters 
-para 2,3 y 4 centroides. Y como nos dice el gráfico  de la silueta, la mejor 
-opción son dos clusters ya que están mejor separados. 
-Aun así vemos una gran proximidad cerca del eje 0 y no parece que vaya a ser muy 
-interpretable. 
+Haviendo visto el gráfico del método de la silueta, representamos los
+clusters para 2,3 y 4 centroides. Y como nos dice el gráfico de la
+silueta, la mejor opción son dos clusters ya que están mejor separados.
+Aun así vemos una gran proximidad cerca del eje 0 y no parece que vaya a
+ser muy interpretable.
+
 ```{r}
 k2 <- kmeans(datos_train_cluster_num, centers = 2, nstart = 50, iter.max = 50)
 k3 <- kmeans(datos_train_cluster_num, centers = 3, nstart = 50, iter.max = 50)
@@ -1263,10 +1274,11 @@ fviz_silhouette(sil)
 sil <- silhouette(k4$cluster, dist(datos_train_cluster_num))
 fviz_silhouette(sil)
 ```
-Vemos que en nuestro mejor cluster aunque las distancias son casi siempre positivas
-(significando que están bien agrupadas), pero son valores muy cercanos a 0 por lo
-que esta agrupación no es especialmente buena. 
 
+Vemos que en nuestro mejor cluster aunque las distancias son casi
+siempre positivas (significando que están bien agrupadas), pero son
+valores muy cercanos a 0 por lo que esta agrupación no es especialmente
+buena.
 
 ```{r}
 set.seed(123)
@@ -1275,16 +1287,19 @@ gap_stat <- clusGap(datos_train_cluster_num, FUN = kmeans, nstart = 25,
 
 print(gap_stat, method = "firstmax")
 ```
+
 ```{r}
 fviz_gap_stat(gap_stat)
 ```
-El método del GAP nos afirma lo que ya sospechabamos, a pesar de que el método de
-la silueta nos decía que el mejor clustering era una división en dos clases, podíamos
-ver como se juntaban bastante ambas clases en el gráfico, con el método GAP se nos 
-confirma que la mejor opción es solo una categoría lo cual no es inutil clasificar 
-todo en un mismo conjunto. 
+
+El método del GAP nos afirma lo que ya sospechabamos, a pesar de que el
+método de la silueta nos decía que el mejor clustering era una división
+en dos clases, podíamos ver como se juntaban bastante ambas clases en el
+gráfico, con el método GAP se nos confirma que la mejor opción es solo
+una categoría lo cual no es inutil clasificar todo en un mismo conjunto.
 
 ### K-menoids
+
 ```{r}
 # Preparamos el conjunto de datos sin la variable objetivo ni 'efectos_num'
 # Conservamos los tipos de variables (numéricas, binarias, frecuencias y género favorito)
@@ -1301,6 +1316,7 @@ d_gower <- daisy(
 
 head(datos_gower_cluster)
 ```
+
 ```{r}
 # Evaluamos el ancho medio de la silueta para k = 2 a 10 usando PAM sobre Gower
 sil_width <- sapply(2:10, function(k) {
@@ -1336,6 +1352,7 @@ ggplot(df_sil_gower, aes(x = k, y = Silueta_Media)) +
   ) +
   theme_minimal()
 ```
+
 ```{r}
 # Ajustamos PAM para k = 2 y k = 3 (podéis ajustar k según el resultado de la silueta)
 set.seed(123)
@@ -1375,11 +1392,13 @@ ggplot(mds_pam, aes(x = Dim1, y = Dim2, color = Cluster, fill = Cluster)) +
   theme_minimal()
 ```
 
-
 ## Clustering Jerarquico
-Teniendo en cuenta los resultados que hemos ido obteniendo, vamos a trabajar con 
-los datos que no tienen como variables dummy los géneros favoritos, dejando las 
-frecuencias y las variables de si o no en su forma numérica para esta sección. 
+
+Teniendo en cuenta los resultados que hemos ido obteniendo, vamos a
+trabajar con los datos que no tienen como variables dummy los géneros
+favoritos, dejando las frecuencias y las variables de si o no en su
+forma numérica para esta sección.
+
 ```{r,include=FALSE}
 #quitamos la variable respuesta 
 datos_aglomerativo <- datos_train_imp  %>% dplyr::select(-efectos)
@@ -1404,9 +1423,10 @@ datos_aglomerativo <- datos_aglomerativo  %>%dplyr::select(-plataforma)
  head(datos_aglomerativo)
 ```
 
+###Aglomerativo **EStamos usando la euclidea en estos coefs, depende de
+lo que diga carmen activr y valorar con d, diss = TRUE para distancia
+gower**
 
-###Aglomerativo
-**EStamos usando la euclidea en estos coefs, depende de lo que diga carmen activr y valorar con d, diss = TRUE para distancia gower**
 ```{r}
 library(stats)
 library(cluster)
@@ -1421,10 +1441,10 @@ ac <- function(x) {
 
 map_dbl(m, ac)
 ```
-Viendo los coeficientes aglomerativos para los distintos métodos, los dos más 
-próximos a 1 y que por tanto sugieren las estructuras de agrupamiento más fuertes
-son el método ward seguido del método complete. 
 
+Viendo los coeficientes aglomerativos para los distintos métodos, los
+dos más próximos a 1 y que por tanto sugieren las estructuras de
+agrupamiento más fuertes son el método ward seguido del método complete.
 
 ```{r}
 # Matriz de disimilaridades
@@ -1443,6 +1463,7 @@ hc2 <- agnes(datos_aglomerativo, method = "ward" )
 # Drendrograma
 pltree(hc2, cex = 0.6, hang = -1, main = "Dendrograma de AGNES") 
 ```
+
 ```{r}
 hc3 <- agnes(d, diss = TRUE, method = "ward" )
 
@@ -1450,9 +1471,11 @@ hc3 <- agnes(d, diss = TRUE, method = "ward" )
 pltree(hc3, cex = 0.6, hang = -1, main = "Dendrograma de AGNES") 
 
 ```
+
 ###Dudas carmen sobre interpretar resultados y usar gower o euclidea etc
 
-### Divisivo 
+### Divisivo
+
 ```{r}
 # Clustering jerárquico divisivo
 hc4 <- diana(datos_aglomerativo)
@@ -1477,7 +1500,6 @@ hc5$dc
 pltree(hc5, cex = 0.6, hang = -1, main = "Dendrogram de DIANA")
 
 ```
-
 
 # Aprendizaje Supervisado
 
@@ -1536,16 +1558,29 @@ round(prop.table(table(test_sup$efectos)) * 100, 1)
 round(prop.table(table(val_sup$efectos)) * 100, 1)
 ```
 
-Para evaluar la bondad de ajuste partiremos de la matriz de confusiónm,
-que enfrenta las categorías predichas por cada modelo frente a los
-valores reales observados de la variable objetivo. En nuestro caso
-multiclase esta matriz es de $3 \times 3$.
+Al comprobar las proporciones de la variable objetivo `efectos` en las
+tres particiones, vemos que los tres conjuntos mantiene prácticamente la
+misma distribución (en torno al $75\%$ de `Improve`, $23\%$ de
+`No effect` y $2\%$ de `Worsen`) garantizanos que las particiones son
+representativas y comparables entre sí. Sin embargo, vemos un fuerte
+desequilibrio interno entre clases, siendo `Improve`la categoría
+dominante.
+
+Para establecer un punto de partida antes de probar algoritmos
+complejos, ajustamos un Análisis Discriminante Lineal (LDA) como modelo
+lineal de referencia mediante validación cruzada de $5$ folds sobre el
+conjunto de entrenamiento y evaluamos en el conjunto de prueba.
+
+Para evaluar la bondad de ajuste partiremos de la matriz de confusión,
+que enfrenta las categorías predichas por el modelo frente a los valores
+reales observados de la variable objetivo. En nuestro caso multiclase
+esta matriz es de $3 \times 3$.
 
 A partir de la matriz de confusión calcularemos la exactitud, el error
 global y las métricas sensibilidad, especificidad, precisión y F1-score.
 
 Es imprescindible el uso de estas medidas por el desequilibrio de clases
-en nuestros datos y nos permitirán verificar si un modelo es capaz de
+en nuestros datos, nos permitirán verificar si un modelo es capaz de
 identificar las categorías minoritarias (`worsen` y `no effect`) o si
 maximiza la exactitud prediciendo de forma sistemática la clase
 mayoritaria (`improve`).
@@ -1580,7 +1615,7 @@ kable(data.frame(
   Error = round(1 - cm_lda$overall["Accuracy"], 4)
 ), row.names = FALSE, caption = "Exactitud y error global en prueba (LDA)")
 
-# 3. Mostramos solo las métricas de tus apuntes por clase
+# 3. Mostramos las métricas 
 metricas_apuntes <- round(cm_lda$byClass[, c("Sensitivity", "Specificity", "Pos Pred Value", "Neg Pred Value", "F1")], 4)
 colnames(metricas_apuntes) <- c("Sensibilidad", "Especificidad", "Precision", "NPV", "F1_score")
 kable(metricas_apuntes, caption = "Métricas de rendimiento por clase en prueba (LDA)")
@@ -1589,18 +1624,24 @@ kable(metricas_apuntes, caption = "Métricas de rendimiento por clase en prueba 
 Al evaluar el modelo base de Análisis Discriminante Lineal (LDA) sobre
 el conjunto de prueba vemos el impacto del desequilibrio de nuestras
 clases. El modelo alcanza una exactitud global del $64.85\%$ (un error
-del $35.15\%$) como este valor es mejor que `No Information Rate` =
-$74.75\%$ no se logra discriminar los grupos mejor que el azar.
+del $35.15\%$). Esta cifra es más pequeña que el $74.75\%$ que se
+obtendría asignando todas las observaciones a la clase mayoritaria (151
+de 202 casos) por lo que no se logra discriminar los grupos mejor que el
+azar.
 
-Al desglosar las métricas por categoría observamos que está fuerte
-sesgado hacia `Improve` con una sensibilidad de $82.78\%$ mientras que
-recupera un $12.44\%$ de los casos reales de `No effect` y obtiene una
-sensibilidad del $0\%$ en `Worsen`. Lo que evidencia que no son
-suficientes para capturar las relaciones no lineales.
+Al desglosar las métricas por categoría vemos que acierta en el
+$82.78\%$ de los casos reales de `Improve`, mientras que solo recupera
+un $12.44\%$ de los casos reales de `No effect` y obtiene una
+sensibilidad del $0\%$ en `Worsen`. Esto confirma que el LDA es
+insuficiente para separar las tres categorías de nuestro problema. Por
+esto probaremos algortimos más felxibles capaces de capturar relaciones
+no lineales.
 
-Para evaluar el rendimiento en las particiones sin depender de una única
-división fija ni tocar el conjunto de validación aplicamos la técnica de
-validación cruzada k-folds (k=5) sobre la muestra de entrenamiento.
+A partir del ajuste mediante validación cruzada de 5 folds que hemos
+hecho sobre la muestra de entrenamiento vemos el rendimiento de cada
+partición junto con su media y desviación típica para evaluar la
+estabilidad del modelo sin depender de una división fija y sin tocar el
+conjunto de validación.
 
 ```{r}
 #| label: kfolds-rendimiento
@@ -1631,176 +1672,166 @@ kable(resumen_folds, caption = "Media y desviación típica entre los 5 folds (L
 
 Al evaluar el modelo LDA mediante validación cruzada de 5 particiones
 dentro del conjunto de entrenamiento, vemos que la exactitud se mueve
-entre el $60\%$ y el $70.13\%$ con una meida del $65.15\%$ y una
+entre el $60\%$ y el $70.13\%$ con una media del $65.15\%$ y una
 desviación típica de $0.0364$. Este resultado es prácticamente igual al
 obtenido en el conjunto de prueba lo que indica que el modelo es estable
-y no memoriza los datos de entrenamiento, pero también indica que no
-capta la complejidad real del problema.
+y no memoriza los datos de entrenamiento, pero también indica que un
+clasificador lineal no capta la complejidad real del problema.
 
-Para mejorar los resultados del modelo lineal (LDA), entrenamos cuatro
-algortimos k-NN, árbol de decisión, random forest y gradient boosting
-ajustando sus parámetros mediante grid search con validación cruzada de
-5 folds sobre el conjunto `train` y comparamos finalmente su rendimiento
-sobre el cojunto de prueba.
+Descartamos entonces los modelos lineales y los modelos lineales
+generalizados, también los modelos de regresión logística por tener tres
+categorías en la variable objetivo. Pasamos a evaluar los principales
+algoritmos no lineales y de ensamblado: k-Vecinos más cercanos, Árboles
+de decisión, Bagging (Random Forest) y Boosting (Gradient Boosting).
+Para cada uno de ellos realizaremos un búsqueda en cuadrícula (grid
+search) con validación cruzada de 5 folds sobre el conjunto de
+entrenamiento con el fin de ajustar sus hiperparámetros antes de
+compararlos en el conjunto de prueba.
+
+## Modelo 1: k-Vecinos más cercanos (k-NN)
+
+Comenzamos evaluando el algortimo de los k-Vecinos más cercanos (k-NN).
+Este método clasifica cada observación según la categoría mayoritaria de
+sus k vecinos más próximos, por lo que no exige suposiciones previas
+sobre la distribución de los datos y se adapta a nuestro problema
+multiclase.
+
+Para aplicarlo correctamente estandarizamos las variables evitando que
+escalas mayores dominen las distancias y realizamos una búsqueda en
+cuadrícula.
 
 ```{r}
-#| label: grid-search-comparacion
+#| label: modelo-knn
 #| warning: false
 #| message: false
 
 library(caret)
-library(rpart)
-library(randomForest)
-library(gbm)
 library(dplyr)
 library(knitr)
 
-# 1. Validación cruzada 5-fold en train_sup
+# 1. Validación cruzada 5-fold y Grid Search para k-NN (con estandarización)
 ctrl <- trainControl(method = "cv", number = 5)
 
-# 2. Grid Search para los modelos flexibles
 set.seed(123)
 mod_knn <- train(
-  efectos ~ ., data = train_sup, method = "knn",
+  efectos ~ .,
+  data = train_sup,
+  method = "knn",
   preProcess = c("center", "scale"),
   tuneGrid = expand.grid(k = c(3, 5, 7, 9, 11, 15, 21)),
   trControl = ctrl
 )
 
-set.seed(123)
-mod_arbol <- train(
-  efectos ~ ., data = train_sup, method = "rpart",
-  tuneGrid = expand.grid(cp = c(0.001, 0.005, 0.01, 0.02, 0.05)),
-  trControl = ctrl
-)
-
-set.seed(123)
-mod_rf <- train(
-  efectos ~ ., data = train_sup, method = "rf",
-  tuneGrid = expand.grid(mtry = c(2, 5, 10, 15)),
-  ntree = 300,
-  trControl = ctrl
-)
-
-set.seed(123)
-mod_gbm <- train(
-  efectos ~ ., data = train_sup, method = "gbm",
-  tuneGrid = expand.grid(
-    n.trees = c(50, 100, 150),
-    interaction.depth = c(1, 2, 3),
-    shrinkage = c(0.05, 0.1),
-    n.minobsinnode = 10
-  ),
-  verbose = FALSE,
-  trControl = ctrl
-)
-
-# 3. Hiperparámetros óptimos seleccionados en CV (5-folds)
-hiperparametros <- data.frame(
-  Modelo = c("LDA", "k-NN", "Árbol de Decisión", "Random Forest", "Gradient Boosting"),
-  Hiperparametro_Optimo = c(
-    "Sin hiperparámetros",
-    paste0("k = ", mod_knn$bestTune$k),
-    paste0("cp = ", mod_arbol$bestTune$cp),
-    paste0("mtry = ", mod_rf$bestTune$mtry),
-    paste0("n.trees = ", mod_gbm$bestTune$n.trees,
-           ", depth = ", mod_gbm$bestTune$interaction.depth,
-           ", shrinkage = ", mod_gbm$bestTune$shrinkage)
-  ),
-  Exactitud_CV_Train = round(c(
-    max(mod_lda$results$Accuracy),
-    max(mod_knn$results$Accuracy),
-    max(mod_arbol$results$Accuracy),
-    max(mod_rf$results$Accuracy),
-    max(mod_gbm$results$Accuracy)
-  ), 4)
-)
-kable(hiperparametros, caption = "Resultados de la búsqueda de hiperparámetros (5-Fold CV en Train)")
-
-# 4. Comparación de todos los modelos en el conjunto de prueba (test_sup)
-modelos <- list(
-  "LDA" = mod_lda,
-  "k-NN" = mod_knn,
-  "Árbol de Decisión" = mod_arbol,
-  "Random Forest" = mod_rf,
-  "Gradient Boosting" = mod_gbm
-)
-
-comparativa_test <- lapply(names(modelos), function(nombre) {
-  pred <- predict(modelos[[nombre]], newdata = test_sup)
-  cm <- confusionMatrix(pred, test_sup$efectos, mode = "everything")
-  
-  data.frame(
-    Modelo = nombre,
-    Exactitud_Test = round(cm$overall["Accuracy"], 4),
-    Error_Test = round(1 - cm$overall["Accuracy"], 4),
-    Sensibilidad_Media = round(mean(cm$byClass[, "Sensitivity"], na.rm = TRUE), 4),
-    Especificidad_Media = round(mean(cm$byClass[, "Specificity"], na.rm = TRUE), 4),
-    Precision_Media = round(mean(cm$byClass[, "Pos Pred Value"], na.rm = TRUE), 4),
-    F1_Medio = round(mean(cm$byClass[, "F1"], na.rm = TRUE), 4)
+# 2. Resultados del Grid Search en Entrenamiento (5-Fold CV)
+tabla_grid_knn <- mod_knn$results %>%
+  transmute(
+    Vecinos_k = k,
+    Exactitud_CV = round(Accuracy, 4),
+    Error_CV = round(1 - Accuracy, 4),
+    Exactitud_DT = round(AccuracySD, 4)
   )
-}) %>% bind_rows()
+kable(tabla_grid_knn, caption = "Búsqueda de hiperparámetros para k-NN (5-Fold CV en Train)")
 
-kable(comparativa_test, row.names = FALSE, caption = "Comparación de modelos en el conjunto de prueba (Test)")
+# Gráfico de evolución de la exactitud según k
+plot(mod_knn, main = "Evolución de la exactitud en CV según el número de vecinos (k)")
+
+# 3. Evaluación sobre el conjunto de prueba (test_sup) con el k óptimo
+pred_knn <- predict(mod_knn, newdata = test_sup)
+cm_knn <- confusionMatrix(pred_knn, test_sup$efectos, mode = "everything")
+
+# Matriz de confusión 3x3
+cm_knn$table
+
+# Métricas por clase en Test (Tema 6)
+metricas_knn <- round(cm_knn$byClass[, c("Sensitivity", "Specificity", "Pos Pred Value", "Neg Pred Value", "F1")], 4)
+colnames(metricas_knn) <- c("Sensibilidad", "Especificidad", "Precision", "NPV", "F1_score")
+kable(metricas_knn, caption = "Métricas por clase en prueba para k-NN (k óptimo)")
 ```
 
-Al probar distintos valores de parámetros en entrenamiento vemos que
-todos los modelos no lineales mejoran el LDA que solo acertaba el
-$65.15\%$ logrando alrededor de un $74\%$ de acierto.
+Los resultados de la búsqueda en cuadrícula sobre el conjunto de
+entrenamiento muestran cómo la exactitud media en validación cruzada
+aumenta a medida que crece el número de vecinos, pasando del $65.19\%$
+con $k=3$ hasta alzanzar su óptimo en $k=21$ con una exactitud media del
+$73.56\%$.
 
-El árbol de decisión consigue el porcentaje de acierto más alto
-($74.75\%$) pero esto se debe a que precide casi siempre la opción más
-frecuente (`Improve`). Por eso elegimos Random Forest como modelo final.
-Consigue prácticamente el mismo acierto ($73.76\%$) de forma más estable
-al combinar muchos árboles.
+Al evaluar este modeo sobre el conjunto de prueba se obtiene una
+exactitud global del $74.26\%$ (150 aciertos sobre 202 observaciones),
+un error del $25.74\%$, lo que mejora en casi 10 puntos porcentuales el
+resultado del clasificador lineal LDA, $64.85\%$ .
+
+Sin embargo, k-NN tiene limitaciones en datos desbalanceados, el
+algoritmo asigna casi todas las observaciones a la clase mayoritaria
+(sensibilidad de $0.9934$ y F-score de $0.8547$ ), pero no logra
+detectar ninguno de los casos reales de `No effect`ni de `Worsen`
+(sensibilidad del $0\%$ en ambas).
+
+## Modelo 2: Árbol de decisión
+
+En segundo lugar, evaluamos un Árbol de decisión. Lo elegimos porque
+captura relaciones no lineales, funciona con variables mixtas y
+problemas multiclase. Sin embargo, como los árboles sin restricciones
+tienden a memorizar el entrenamiento y sufren sobreajuste aplicamos poda
+post-pruning, construyendo el árbol y recortando posteriormente las
+ramas que no mejoran el rendimiento.
 
 ```{r}
-#| label: validacion-final
+#| label: modelo-arbol
 #| warning: false
 #| message: false
 
 library(caret)
+library(rpart)
+library(dplyr)
 library(knitr)
 
-# Evaluamos UNA ÚNICA VEZ el modelo final seleccionado (Random Forest) en val_sup
-pred_val <- predict(mod_rf, newdata = val_sup)
-cm_val <- confusionMatrix(pred_val, val_sup$efectos, mode = "everything")
+# 1. Validación cruzada 5-fold y Grid Search para Árbol de Decisión (poda post-pruning cp)
+ctrl <- trainControl(method = "cv", number = 5)
 
-# 1. Matriz de confusión 3x3 en Validación
-cm_val$table
+set.seed(123)
+mod_arbol <- train(
+  efectos ~ .,
+  data = train_sup,
+  method = "rpart",
+  tuneGrid = expand.grid(cp = c(0.001, 0.005, 0.01, 0.02, 0.05)),
+  trControl = ctrl
+)
 
-# 2. Exactitud y Error en Validación (capacidad de generalización)
-kable(data.frame(
-  Particion = "Validación (Producción)",
-  Exactitud = round(cm_val$overall["Accuracy"], 4),
-  Error = round(1 - cm_val$overall["Accuracy"], 4)
-), row.names = FALSE, caption = "Rendimiento final del modelo elegido en el conjunto de validación")
+# 2. Resultados del Grid Search en Entrenamiento (5-Fold CV)
+tabla_grid_arbol <- mod_arbol$results %>%
+  transmute(
+    Complejidad_cp = cp,
+    Exactitud_CV = round(Accuracy, 4),
+    Error_CV = round(1 - Accuracy, 4),
+    Exactitud_DT = round(AccuracySD, 4)
+  )
+kable(tabla_grid_arbol, caption = "Búsqueda de hiperparámetros (poda post-pruning cp) para Árbol de Decisión (5-Fold CV)")
 
-# 3. Métricas por clase en Validación (Tema 6)
-metricas_val <- round(cm_val$byClass[, c("Sensitivity", "Specificity", "Pos Pred Value", "Neg Pred Value", "F1")], 4)
-colnames(metricas_val) <- c("Sensibilidad", "Especificidad", "Precision", "NPV", "F1_score")
-kable(metricas_val, caption = "Métricas por clase en el conjunto de validación")
+# 3. Visualización de la estructura del árbol final podado
+if (nrow(mod_arbol$finalModel$frame) > 1) {
+  plot(mod_arbol$finalModel, uniform = TRUE, margin = 0.1, main = "Árbol de Decisión óptimo tras la poda")
+  text(mod_arbol$finalModel, use.n = TRUE, cex = 0.75)
+} else {
+  cat("Tras la poda óptima (cp =", mod_arbol$bestTune$cp, "), el árbol se reduce al nodo raíz (clase mayoritaria: Improve).\n")
+}
 
-# 4. Importancia de las variables en Random Forest (Tema 7)
-importancia_rf <- varImp(mod_rf)
-plot(importancia_rf, top = 10, main = "Top 10 variables más importantes (Random Forest)")
+# 4. Evaluación sobre el conjunto de prueba (test_sup)
+pred_arbol <- predict(mod_arbol, newdata = test_sup)
+cm_arbol <- confusionMatrix(pred_arbol, test_sup$efectos, mode = "everything")
+
+# Matriz de confusión 3x3
+cm_arbol$table
+
+# Métricas por clase en Test (Tema 6)
+metricas_arbol <- round(cm_arbol$byClass[, c("Sensitivity", "Specificity", "Pos Pred Value", "Neg Pred Value", "F1")], 4)
+colnames(metricas_arbol) <- c("Sensibilidad", "Especificidad", "Precision", "NPV", "F1_score")
+kable(metricas_arbol, caption = "Métricas por clase en prueba para Árbol de Decisión")
 ```
 
-Al evaluar el modelo final que hemos elegido sobre la partición de
-`validación` obtenemos una exactitud del $75\%$ y un error del $25\%$,
-valores que se acercan a los obtenidos anteriormente en `entrenamiento`
-(\$74.09\\%\$) y `prueba` (\$73.76\\%\$), lo que confirma que el modelo
-no presenta sobreajuste.
-
-Sin embargo, la matriz de confusión y las métricas de validación dejan
-ver la principal limitación del problema, como la mayoría de los
-encuestados ( $75\%$) afirma mejorar con la música frente a un $22.9\%$
-que no nota cambios y un $2.1\%$ que empeora, el modelo opta por
-precedir siempre la opción más frecuente para maximizar su porcentaje
-total de acierto (F1-score de $0.8571$ en `Improve`), pero no logra
-detectar ninguno en los otros dos casos.
-
-Por último, el gráfico de importancia de variables del Random Forest
-confirma que variables como `edad`, `ansiedad`, `depresión`, `insomnio`,
-`OCD` y las horas diarias de escucha pesan mucho más en la predicción
-que el género musical que escuche.
+Los valores bajos de `cp` obtiene una exactitud inferior al $70\%$. Al
+aumentar la poda hasta $cp=0.05$ el árbol se simplifica al nodo raíz y
+alcanza su mejor rendimiento ( $74.09\%$ de exactitud). En el conjunto
+de prueba se consigue una de $74.75\%$ (151 aciertos de 202) pero
+clasifica todas las observaciones en la clase mayoritaria con un $0\%$
+de sensibilidad en las demás categorías. Esto confirma que un único
+árbol es insuficiente por el desequilibrio de clases, así que pasamos a
+métodos de ensamblado.
