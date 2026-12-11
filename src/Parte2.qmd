@@ -1094,7 +1094,7 @@ Tras los resultados del PCA y MDS, teniendo en cuenta que no nos ha
 interesado reducir la dimensionalidad, vamos a ver si nos interesa hacer
 clustering ya sea jerárquico o no jerárquico.
 
-```{r, include=False}
+```{r, include=FALSE}
 library(dplyr)
 datos_train_cluster <- datos_train_imp %>%
   # 1. Convertir factores binarios ("Yes"/"No") a numérico (1/0)
@@ -1452,7 +1452,7 @@ hc1 <- agnes(d_gower, diss = TRUE, method = "ward" )
 pltree(hc1, cex = 0.6, hang = -1, main = "Dendrograma de AGNES") 
 
 ```
-```{r, include=false}
+```{r, include=FALSE}
 # Probamos los cortes candidatos en hc1 y vemos el tamaño de cada grupo
 for (k in c(2, 3, 4)) {
   cat("\n--- k =", k, "---\n")
@@ -1756,11 +1756,41 @@ Por su parte, el **Clúster 2** ($n = 223$, $58.4\%$) presenta mayor edad media 
 En conjunto, aunque el clustering divisivo `hc4` en $k = 2$ mejora la silueta media ($0.1264$) y el equilibrio de los grupos respecto a las particiones anteriores, el valor de silueta sigue siendo bajo y los perfiles reflejan tendencias descriptivas sobre una estructura continua más que clústeres compactos y aislados, por lo que no se emplean como segmentación definitiva y se pasa al aprendizaje supervisado.
 
 
+## Comparación de resultados clusters
+Partición con k-medoides
+Partición con jerárquico aglomerativo ward
+Partición con divisivo
+```{r}
+pam_k2$clustering
+grupos_k2
+hc4_k2
+
+```
+
+
+```{r}
+print('Comparación clusters con jerárquico aglomerativo y divisivo')
+table(grupos_k2,hc4_k2)
+print('Comparación clusters con jerárquico aglomerativo y k-medoides')
+table(grupos_k2,pam_k2$clustering)
+table(hc4_k2,pam_k2$clustering)
+
+
+table(hc4_k3,hc4_k2)
+table(hc4_k3,grupos_k2)
+table(hc4_k3,pam_k2$clustering)
+```
+
+
+
+
 *Conclusión general del análisis de clustering*
 
 A lo largo de la exploración no supervisada se han evaluado distintas aproximaciones sobre el conjunto de datos mixtos —incluyendo métodos particionales y jerárquicos, tanto aglomerativos como divisivos . Aunque el enfoque divisivo con $k = 2$ ofrece la partición más equilibrada y con mayor silueta media de las analizadas, el valor global sigue siendo modesto, las observaciones mantienen una continuidad espacial sin huecos claros en la proyección MDS y las diferencias en las variables de salud mental son moderadas.
 
 En conjunto, los resultados indican que la muestra no se organiza en clústeres compactos y bien diferenciados, sino en una estructura continua con solapamiento entre perfiles. Por ello, se descarta utilizar estos grupos como una segmentación estructural definitiva y se toma esta conclusión como punto de partida para abordar el estudio mediante aprendizaje supervisado sobre la variable objetivo `efectos`.
+
+Tras este análisis concluimos que los datos no parecen tener una estructura cluster clara.
 
 # Aprendizaje Supervisado
 
