@@ -347,7 +347,7 @@ principales solo para obtener un 50% de la información, por lo que no
 existiría una reducción significativa de la dimensionalidad, pudiendo
 apoyar esta afirmación con lo obtenido en el diagrama. Este problema
 puede haber venido dado por el gran número de variables dummy (las
-relacionadas con genero favorito y plataforma) puesto que nos generan
+relacionadas con genero favorito) puesto que nos generan
 muchas variables nuevas con poca densidad que nos pueden influenciar el
 resultado.
 
@@ -1522,7 +1522,8 @@ fviz_cluster(
 library(dplyr)
 library(tidyr)
 library(knitr)
-
+perfil_df <- datos_aglomerativo %>%
+  mutate(cluster = factor(grupos_k2))
 # 1. Calculamos solo el tamaño (n) y las medias de cada variable por clúster
 resumen_compacto <- perfil_df %>%
   group_by(cluster) %>%
@@ -1588,7 +1589,7 @@ kable(prop_efectos, caption = "Distribución porcentual de efectos dentro de cad
 ```{r,include=FALSE}
 
 # Clustering jerárquico usando enlace completo
-hc3 <- hclust(d_gower, diss = TRUE, method = "complete" )
+hc3 <- hclust(d_gower, method = "complete" )
 
 # Dendrograma
 plot(hc3, cex = 0.6, hang = -1)
@@ -1776,6 +1777,13 @@ comparar los distintos algoritmos entre sí y reservaremos intacto el
 conjunto de `validacion` para evaluar únicamente el modelo final
 elegido.
 
+Para evitar el sobreajuste y garantizar una comparación justa entre
+algortimos, todos los modelos se ajustan sobre la partición de
+entrenamiento mediante validación cruzada de 5 folds y búsqueda en
+cuadrícula seleccionando la combinación de hiperparámetros que maximiza
+la exactitud media en validación cruzada antes de evaluar cada modelo
+sobre el conjunto de prueba.
+
 ```{r}
 #| label: prep-supervisado
 #| echo: false
@@ -1869,7 +1877,7 @@ cm_lda <- confusionMatrix(pred_lda, test_sup$efectos, mode = "everything")
 # 1. Mostramos solo la matriz de confusión 3x3
 cm_lda$table
 
-# 2. Mostramos solo Exactitud y Error (sin Kappa)
+# 2. Mostramos solo Exactitud y Error
 kable(data.frame(
   Exactitud = round(cm_lda$overall["Accuracy"], 4),
   Error = round(1 - cm_lda$overall["Accuracy"], 4)
@@ -1909,7 +1917,7 @@ conjunto de validación.
 #| message: false
 #| warning: false
 
-# 1. Rendimiento en cada uno de los 5 folds de entrenamiento (solo Accuracy y Error)
+# 1. Rendimiento en cada uno de los 5 folds de entrenamiento 
 tabla_folds <- mod_lda$resample %>%
   transmute(
     Fold = Resample,
@@ -1918,7 +1926,7 @@ tabla_folds <- mod_lda$resample %>%
   )
 tabla_folds
 
-# 2. Media y desviación típica entre los 5 folds (Tema 6)
+# 2. Media y desviación típica entre los 5 folds 
 resumen_folds <- data.frame(
   Particion = "Train (5-Folds CV)",
   Exactitud_Media = round(mean(mod_lda$resample$Accuracy), 4),
@@ -1948,6 +1956,16 @@ search) con validación cruzada de 5 folds sobre el conjunto de
 entrenamiento con el fin de ajustar sus hiperparámetros antes de
 compararlos en el conjunto de prueba.
 
+Para evaluar y comparar los modelos no nos basta con analizar la
+exactitud global (Accuracy), ya que por el desequilibrio de la variable
+objetivo se obtendría un $75\%$ de acierto ignorando las clases
+minoritarias. Por eso complementamos la exactitud y la tasa de error con
+la matriz de confusión y las métricas desglosadas por clase:
+sensibilidad (capacidad de detectar los casos reales de cada categoría),
+precisión (fiabilidad de cada predicción) y F1-score (media armónica de
+ambas), para así comprobar si los algoritmos discriminan realemnte las
+categorías minoritarias.
+
 ## Modelo 1: k-Vecinos más cercanos (k-NN)
 
 Comenzamos evaluando el algortimo de los k-Vecinos más cercanos (k-NN).
@@ -1962,14 +1980,15 @@ cuadrícula.
 
 ```{r}
 #| label: modelo-knn
-#| warning: false
+#| echo: false
 #| message: false
+#| warning: false
 
 library(caret)
 library(dplyr)
 library(knitr)
 
-# 1. Validación cruzada 5-fold y Grid Search para k-NN (con estandarización)
+# 1. Validación cruzada 5-fold y Grid Search para k-NN 
 ctrl <- trainControl(method = "cv", number = 5)
 
 set.seed(123)
@@ -1982,7 +2001,7 @@ mod_knn <- train(
   trControl = ctrl
 )
 
-# 2. Resultados del Grid Search en Entrenamiento (5-Fold CV)
+# 2. Resultados del Grid Search en Entrenamiento
 tabla_grid_knn <- mod_knn$results %>%
   transmute(
     Vecinos_k = k,
@@ -2002,7 +2021,7 @@ cm_knn <- confusionMatrix(pred_knn, test_sup$efectos, mode = "everything")
 # Matriz de confusión 3x3
 cm_knn$table
 
-# Métricas por clase en Test (Tema 6)
+# Métricas por clase en Test
 metricas_knn <- round(cm_knn$byClass[, c("Sensitivity", "Specificity", "Pos Pred Value", "Neg Pred Value", "F1")], 4)
 colnames(metricas_knn) <- c("Sensibilidad", "Especificidad", "Precision", "NPV", "F1_score")
 kable(metricas_knn, caption = "Métricas por clase en prueba para k-NN (k óptimo)")
@@ -2036,8 +2055,9 @@ ramas que no mejoran el rendimiento.
 
 ```{r}
 #| label: modelo-arbol
-#| warning: false
+#| echo: false
 #| message: false
+#| warning: false
 
 library(caret)
 library(rpart)
@@ -2056,7 +2076,7 @@ mod_arbol <- train(
   trControl = ctrl
 )
 
-# 2. Resultados del Grid Search en Entrenamiento (5-Fold CV)
+# 2. Resultados del Grid Search en Entrenamiento
 tabla_grid_arbol <- mod_arbol$results %>%
   transmute(
     Complejidad_cp = cp,
@@ -2081,7 +2101,7 @@ cm_arbol <- confusionMatrix(pred_arbol, test_sup$efectos, mode = "everything")
 # Matriz de confusión 3x3
 cm_arbol$table
 
-# Métricas por clase en Test (Tema 6)
+# Métricas por clase en Test 
 metricas_arbol <- round(cm_arbol$byClass[, c("Sensitivity", "Specificity", "Pos Pred Value", "Neg Pred Value", "F1")], 4)
 colnames(metricas_arbol) <- c("Sensibilidad", "Especificidad", "Precision", "NPV", "F1_score")
 kable(metricas_arbol, caption = "Métricas por clase en prueba para Árbol de Decisión")
@@ -2095,3 +2115,284 @@ clasifica todas las observaciones en la clase mayoritaria con un $0\%$
 de sensibilidad en las demás categorías. Esto confirma que un único
 árbol es insuficiente por el desequilibrio de clases, así que pasamos a
 métodos de ensamblado.
+
+## Modelo 3: Random Forest
+
+Al haber comprobado que un único árbol de decisión tiende a colapsar en
+la clase mayoritaria vamos con métodos de ensamblado mediante Random
+Forest, basado en la técnica bagging. Este algortimo entrena múltiples
+árboles de decisión independientes sobre distintas muestras extraídas
+con reemplazo. Para ajustar el modelo, realizamos una búsqueda en
+cuadrícula sobre el hiperparámetro `mtry`.
+
+```{r}
+#| label: modelo-rf
+#| echo: false
+#| message: false
+#| warning: false
+
+library(caret)
+library(randomForest)
+library(dplyr)
+library(knitr)
+
+# 1. Validación cruzada 5-fold y Grid Search para Random Forest (mtry)
+ctrl <- trainControl(method = "cv", number = 5)
+
+set.seed(123)
+mod_rf <- train(
+  efectos ~ .,
+  data = train_sup,
+  method = "rf",
+  tuneGrid = expand.grid(mtry = c(2, 5, 10, 15)),
+  importance = TRUE,
+  trControl = ctrl
+)
+
+# 2. Resultados del Grid Search en Entrenamiento (5-Fold CV)
+tabla_grid_rf <- mod_rf$results %>%
+  transmute(
+    Predictores_mtry = mtry,
+    Exactitud_CV = round(Accuracy, 4),
+    Error_CV = round(1 - Accuracy, 4),
+    Exactitud_DT = round(AccuracySD, 4)
+  )
+kable(tabla_grid_rf, caption = "Búsqueda de hiperparámetros (mtry) para Random Forest (5-Fold CV)")
+
+# Error Out-Of-Bag (OOB) del modelo final 
+cat("Error OOB estimado en entrenamiento:", round(mod_rf$finalModel$err.rate[nrow(mod_rf$finalModel$err.rate), "OOB"] * 100, 2), "%\n")
+
+# 3. Evaluación sobre el conjunto de prueba (test_sup)
+pred_rf <- predict(mod_rf, newdata = test_sup)
+cm_rf <- confusionMatrix(pred_rf, test_sup$efectos, mode = "everything")
+
+# Matriz de confusión 3x3
+cm_rf$table
+
+# Métricas por clase en Test
+metricas_rf <- round(cm_rf$byClass[, c("Sensitivity", "Specificity", "Pos Pred Value", "Neg Pred Value", "F1")], 4)
+colnames(metricas_rf) <- c("Sensibilidad", "Especificidad", "Precision", "NPV", "F1_score")
+kable(metricas_rf, caption = "Métricas por clase en prueba para Random Forest")
+```
+
+El modelo alcanza su mejor rendimiento con $mtry=2$ predictores
+candidatos por división con una exactitud del $74.09\%$. Este valor
+coincide practicamente con el error Out-Of-Bag (OOB) estimado del
+$25.92\%$, que evalúa cada observación utilizando únicamente los árboles
+del bosque que no la incluyeron en su muestreo bootstrap, lo que nos
+confirma la estabilidad del modelo sin sobreajuste.
+
+Al evaluarlo en el conjunto prueba se obtiene una exactitud global del
+$74.26\%$ (150 aciertos de 202 casos). Aunque sigue dominado por la
+clase mayoritaria (sensibilidad de $0.9868$ y F1-score de $0.8514$ ), es
+el primer modelo que logra identificar correctamente casos reales de
+`No effect` sin apenas perder aciertos en el grupo principal.
+
+## Modelo 4: Gradient Boosting
+
+Por último, evaluamos un método de ensamblado basado en boosting
+mediante el algortmo Gradient Boosting. A diferencia de Random Forest
+construye árboles de forma secuencial dando más peso en cada paso a las
+observaciones mal clasificadas para corregir los errores anteriores y
+reducir el sesgo.
+
+```{r}
+#| label: modelo-gbm
+#| echo: false
+#| message: false
+#| warning: false
+
+library(caret)
+library(gbm)
+library(dplyr)
+library(knitr)
+
+# 1. Validación cruzada 5-fold y Grid Search para Gradient Boosting
+ctrl <- trainControl(method = "cv", number = 5)
+
+grid_gbm <- expand.grid(
+  n.trees = c(50, 100),
+  interaction.depth = c(1, 3),
+  shrinkage = c(0.05, 0.1),
+  n.minobsinnode = 10
+)
+
+set.seed(123)
+mod_gbm <- train(
+  efectos ~ .,
+  data = train_sup,
+  method = "gbm",
+  tuneGrid = grid_gbm,
+  trControl = ctrl,
+  verbose = FALSE
+)
+
+# 2. Resultados del Grid Search en Entrenamiento (5-Fold CV)
+tabla_grid_gbm <- mod_gbm$results %>%
+  transmute(
+    Arboles = n.trees,
+    Profundidad = interaction.depth,
+    Learning_Rate = shrinkage,
+    Exactitud_CV = round(Accuracy, 4),
+    Error_CV = round(1 - Accuracy, 4),
+    Exactitud_DT = round(AccuracySD, 4)
+  ) %>%
+  arrange(desc(Exactitud_CV))
+kable(tabla_grid_gbm, caption = "Búsqueda de hiperparámetros para Gradient Boosting (5-Fold CV)")
+
+# 3. Evaluación sobre el conjunto de prueba (test_sup)
+pred_gbm <- predict(mod_gbm, newdata = test_sup)
+cm_gbm <- confusionMatrix(pred_gbm, test_sup$efectos, mode = "everything")
+
+# Matriz de confusión 3x3
+cm_gbm$table
+
+# Métricas por clase en Test (Tema 6)
+metricas_gbm <- round(cm_gbm$byClass[, c("Sensitivity", "Specificity", "Pos Pred Value", "Neg Pred Value", "F1")], 4)
+colnames(metricas_gbm) <- c("Sensibilidad", "Especificidad", "Precision", "NPV", "F1_score")
+kable(metricas_gbm, caption = "Métricas por clase en prueba para Gradient Boosting")
+```
+
+El modelo alcanza su mejor rendimiento con 100 árboles de profundidad 1
+con la exactitud media más alta de todos los algortimos evaluados
+$75.14\%$. En el conjunto de prueba se obtiene una exactitud global del
+$72.28\%$ (146 aciertos sobre 202, 143 de `Improve` y 3 de `No effect`).
+
+Aunque cede ligeramente en exactitud global al arriesgar más en
+categorías minoritarias, es el modelo que alcanza mayor capacidad de
+detección en `No effect` (sensibilidad de $0.0638$ y F1-score de
+$0,1017$), mientras que `Worse`sigue sin poder discriminarse por si
+escasa represnetación muestral ( $0\%$ de sensibilidad).
+
+## Comparación de modelos
+
+Una vez ajustados y evaluados todos los algortimos de clasificación
+sobre el conjunto de prueba, reunimos sus métricas principales en una
+tabla comparativa para seleccionar el modelo óptimo.
+
+Dado el fuerte desequilibrio entre las categorías de la variable
+objetivo, la elección no se basa únicamente en la exactitud global
+(accuracy), sino en el equilibrio entre la capacidad de generalizaicón
+observada en validación cruzada, la estabilidad en prueba y la capacidad
+real de discriminar las categorías minoritaruas mediante la sensibilidad
+y el F1-score.
+
+```{r}
+#| label: comparacion-modelos
+#| echo: false
+#| message: false
+#| warning: false
+
+library(dplyr)
+library(knitr)
+
+# Extraer métricas clave de cada modelo en CV y en Test (test_sup)
+resumen_modelos <- data.frame(
+  Modelo = c(
+    "1. k-NN (k = 21)",
+    "2. Árbol de Decisión (cp = 0.05)",
+    "3. Random Forest (mtry = 2)",
+    "4. Gradient Boosting (100 árb., prof. 1)"
+  ),
+  Exactitud_CV = c(
+    round(max(mod_knn$results$Accuracy), 4),
+    round(max(mod_arbol$results$Accuracy), 4),
+    round(max(mod_rf$results$Accuracy), 4),
+    round(max(mod_gbm$results$Accuracy), 4)
+  ),
+  Exactitud_Test = c(
+    round(cm_knn$overall["Accuracy"], 4),
+    round(cm_arbol$overall["Accuracy"], 4),
+    round(cm_rf$overall["Accuracy"], 4),
+    round(cm_gbm$overall["Accuracy"], 4)
+  ),
+  Sens_Improve = c(
+    round(cm_knn$byClass["Class: Improve", "Sensitivity"], 4),
+    round(cm_arbol$byClass["Class: Improve", "Sensitivity"], 4),
+    round(cm_rf$byClass["Class: Improve", "Sensitivity"], 4),
+    round(cm_gbm$byClass["Class: Improve", "Sensitivity"], 4)
+  ),
+  F1_Improve = c(
+    round(cm_knn$byClass["Class: Improve", "F1"], 4),
+    round(cm_arbol$byClass["Class: Improve", "F1"], 4),
+    round(cm_rf$byClass["Class: Improve", "F1"], 4),
+    round(cm_gbm$byClass["Class: Improve", "F1"], 4)
+  ),
+  Sens_NoEffect = c(
+    round(cm_knn$byClass["Class: No.effect", "Sensitivity"], 4),
+    round(cm_arbol$byClass["Class: No.effect", "Sensitivity"], 4),
+    round(cm_rf$byClass["Class: No.effect", "Sensitivity"], 4),
+    round(cm_gbm$byClass["Class: No.effect", "Sensitivity"], 4)
+  ),
+  F1_NoEffect = c(
+    round(cm_knn$byClass["Class: No.effect", "F1"], 4),
+    round(cm_arbol$byClass["Class: No.effect", "F1"], 4),
+    round(cm_rf$byClass["Class: No.effect", "F1"], 4),
+    round(cm_gbm$byClass["Class: No.effect", "F1"], 4)
+  )
+)
+
+kable(resumen_modelos, caption = "Comparativa global de rendimiento en Validación Cruzada (Train) y Prueba (Test)")
+```
+
+A partir de la tabla comparativa, descartamos el Árbol de decisión
+($cp=0.05$ ) y el k-NN ( $k=21$ ) porque, a pesar de tener una exactitud
+en prueba alta colapsan en la clase mayoritaria y obtienen una
+sensibilidad nula en las minoritarias.
+
+Entre los métodos de emsamblado seleccionamos Gradient Boosting (100
+árboles, profundidad 1) como modelo final. Obtiene el mejor rendimiento
+global en validación cruzada $75.14\%$ y alcanza la mayor sensibilidad,
+$0.0638$, y F1-score de $0,1017$ en la detección de la categoría
+minoritaria `No effect`, demostrando mayor capacidad para capturar
+patrones en datos desbalanceados.
+
+## Evaluación final
+
+Una vez seleccionado Gradient Boosting como el modelo óptimo a partir de
+la comparativa de entrenamiento y prueba, procedemos a evaluarlo sobre
+el conjunto de validación, partición que ha sido reservada desde el
+principio. Este paso se aplica exclusivamente al modelo ganador para
+simular su comportamiento real y verificar su capacidad de
+generalización frente a datos nuevos.
+
+```{r}
+#| label: validacion-final
+#| echo: false
+#| message: false
+#| warning: false
+
+library(caret)
+library(knitr)
+
+# Evaluación exclusiva del modelo seleccionado (Gradient Boosting) en Validación
+pred_val <- predict(mod_gbm, newdata = val_sup)
+cm_val <- confusionMatrix(pred_val, val_sup$efectos, mode = "everything")
+
+# 1. Exactitud y error global en Validación
+cat("Exactitud en Validación:", round(cm_val$overall["Accuracy"] * 100, 2), "%\n")
+cat("Error en Validación:", round((1 - cm_val$overall["Accuracy"]) * 100, 2), "%\n")
+
+# 2. Matriz de confusión 3x3 en Validación
+cm_val$table
+
+# 3. Métricas desglosadas por clase en Validación 
+metricas_val <- round(cm_val$byClass[, c("Sensitivity", "Specificity", "Pos Pred Value", "Neg Pred Value", "F1")], 4)
+colnames(metricas_val) <- c("Sensibilidad", "Especificidad", "Precision", "NPV", "F1_score")
+kable(metricas_val, caption = "Rendimiento final de Gradient Boosting en el conjunto de Validación")
+```
+
+Al evaluar el modelo seleccionado sobre la partición de validación
+compuesta por 144 observaciones obtenemos una exactitud global del
+$72.22\%$ y un error del $27.78\%$ con 104 aciertos totales: 101 de
+`Improve` y 3 de `No effect`.
+
+Este resultado es practicamente idéntico al obtenido en el conjunto de
+prueba ( $72.28\%$ ), lo que demuestra una sólida capacidad de
+generalización y descarta la presencia de sobreajuste.
+
+Además, en validación mantiene su capacidad para identificar
+correctamente casos reales de `No effect` (sensibilidad de $0.0909$,
+precisión de $0.3333$ y F1-score de $0.1429$ ), mientras que la clase
+`Worsen`no logra clasificarse debido a su extrema escasez muestral
+(apenas 3 casos en validación).
