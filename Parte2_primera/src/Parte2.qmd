@@ -1,0 +1,2688 @@
+---
+title: "Técnicas de Minería de Datos"
+subtitle: "Segunda entrega minería de datos"
+author: "Carolina Díaz Alende,María Díaz Ramos,Rodrigo López Torres"
+date: today
+date-format: "DD [de] MMMM [de] YYYY"
+lang: es
+format:
+  html:
+    theme: cosmo
+    toc: true
+    toc-title: "Contenido del informe"
+    toc-depth: 3
+    code-fold: true
+    code-copy: true
+    code-tools: true
+    embed-resources: true
+    number-sections: true
+edito: visual
+editor: 
+  markdown: 
+    wrap: 72
+warning: false
+---
+
+# Punto de partida y planteamiento del análisis.
+
+Para esta segunda entrega partimos de lo obtenido durante la exploración
+inicial de nuestros datos. Vamos a empezar imputando nuestros datos con
+la receta de imputación que guardamos de la primera parte y
+transformando a valores faltantes los datos atípicos de la variable bpm,
+que ya concluimos que se podría tratar de un error por estar bastante
+alejados del rango de valores normales (menores que 40 o mayores de
+220).
+
+```{r, include=FALSE}
+library(recipes) #arbol de imputación con guardado
+library(gridExtra)#para realizar pca
+library(factoextra)
+library(caret)
+library(tidyverse)
+library(dplyr)
+library(cluster)
+library(plotly)
+library(ggplot2)
+library(patchwork) # para poner dos gráficos lado a lado (alternativa a grid.arrange)
+library(MASS)      # para ginv() si hiciera falta
+
+
+datos <- read.csv("../data/musicData.csv",na.strings = c("", " ", "NA", "NaN"))
+colnames(datos) <- c("fecha","edad", "plataforma", "horas_pd", "trabajando", "instrumentista", "musico", "genero_fav", "explorador", "extranjero", "bpm", "f_clasica", "f_country", "f_edm", "f_folk", "f_gospel", "f_hiphop", "f_jazz", "f_kpop", "f_latin", "f_lofi", "f_metal","f_pop", "f_ryb", "f_rap", "f_rock", "f_vgm", "ansiedad", "depresion", "insomnio", "ocd","efectos","permisos")
+datos_factor <- datos %>% mutate_if(is.character, as.factor)  %>% 
+    mutate(across(contains("f_"), 
+    ~ factor(.x, levels = c("Never", "Rarely", "Sometimes", "Very frequently"), ordered = TRUE)))
+datos_factor$genero_fav<-fct_collapse(datos_factor$genero_fav,"Otros géneros"=c("Gospel","Latin", "Lofi"))
+#Eliminamos la primera y la última columna (fecha y consentimiento)
+datos_preparticion <- datos_factor[, -c(1, ncol(datos_factor))]
+#Partición
+set.seed(154684)
+idx_tt_val <- createDataPartition(datos_preparticion$efectos,p = 0.8)
+datos_tt <- datos_preparticion[idx_tt_val$Resample1,]
+set.seed(154684)
+idx_tt <- createDataPartition(datos_tt$efectos,p = 0.65)
+datos_train <- datos_tt[idx_tt$Resample1,]
+datos_test <- datos_tt[-idx_tt$Resample1,]
+datos_val <- datos_preparticion[-idx_tt_val$Resample1,]
+#Creamos la copia para guardar el previo al cambio
+datos_train_bpm <- datos_train
+#Convertimos en NA los valores fuera del rango normal
+datos_train$bpm[datos_train$bpm < 40 | datos_train$bpm > 220] <- NA
+#"Eliminamos/dejamos en cuarentena bpm"
+datos_train_sinbpm <- datos_train %>% 
+  dplyr::select(-bpm)
+
+
+#Receta de imputación
+#Excluimos la variable objetivo
+predictores <- setdiff(names(datos_train_sinbpm), "efectos")
+#Crear receta
+receta <- recipe(~ ., data = datos_train_sinbpm[, predictores, drop = FALSE]) |>
+  step_impute_bag(extranjero,instrumentista,trabajando,plataforma, # variables a imputar
+                  trees = 25,seed_val = 123)
+
+#Aplicamos a train
+receta_entrenada <- prep(receta,training = datos_train_sinbpm[, predictores, drop = FALSE])
+
+#Guardamos la "receta"
+saveRDS(receta_entrenada,file = "receta_imputacion.rds")
+
+#Cargamos la receta
+receta_recuperada <- readRDS("receta_imputacion.rds")
+
+# Función para imputar nuevos datos
+imputar_datos <- function(df, receta, predictores) {
+  # Imputar exclusivamente las variables predictoras
+  x_imputado <- bake(receta,new_data = df[, predictores, drop = FALSE])
+  # Sustituir las variables originales
+  df[predictores] <- as.data.frame(x_imputado)
+  return(df)
+}
+datos_train_imp <- imputar_datos(datos_train_sinbpm, receta_recuperada, predictores) #aqui le aplicamos la imputación creada
+#eliminamos na de var respuesta
+datos_train_imp <- datos_train_imp[!is.na(datos_train_imp[[ncol(datos_train_imp)]]), ]
+#podemos eliminar la plataforma
+```
+
+Debemos tener en cuenta las conclusiones obtenidas en la exploración
+inicial. Con una matriz de correlaciones y tras la simulación de modelo
+lineales y multilineales vimos que había una relación lineal y
+correlación entre las variables depresión, ansiedad e insomnio. Además a
+partir de los resultados del ANOVA de la parte uno y el sesgo de la
+muestra hacia los participantes más jóvenes, nos hace pensar que las
+variables ansiedad y depresión se agruparán en un mismo componente
+principal junto con la edad. Como los jóvenes tienen puntuaciones más
+altas en ansiedad y depresión, la variable edad probablemente tendrá
+signo negativo. Tendremos que asegurarnos de escalar los datos para el
+PCA ya que la edad se mide en años y la ansiedad y depresión se miden
+del cero al diez.
+
+Recordamos los parámetros que establecimos en la anterior entrega sobre
+las puntuaciones de las variables de salud.
+
+| Enfermedad | Bajo | Punto medio | Alto |
+|:-----------|:----:|------------:|-----:|
+| Insomnio   | 0-3  |           4 | 5-10 |
+| Depresion  | 0-3  |           4 | 5-10 |
+| Ansiedad   | 0-4  |           5 | 6-10 |
+| OCD        | 0-2  |           3 | 4-10 |
+
+En el análisis exploratorio detectamos patrones de consumo musical,
+donde el Rock y el Pop eran los géneros más escuchados y en el extremo
+opuesto Folk y la categoría Otros géneros tenían menos representación en
+la muestra. Por lo que las dos primeras probablemente dominarán los
+primeros componentes principales del PCA, mientras que los segundos
+pertenecerán a componentes de menor importancia.
+
+Veremos más adelante si nuestras sospechas sobre el PCA se cumplen.
+
+# Reducción de la dimensionalidad
+
+Para la reducción de dimensionalidad de nuestros datos elegimos aplicar
+el Análisis de Componentes Principales (PCA) frente al Escalamiento
+Multidimensional (MDS) porque partimos de una matriz de observaciones y
+variables (numéricas y categóricas en formato numérico) y buscamos
+resumir las relaciones entre ellas.
+
+Al estar tratando las componentes principales sabemos que tendremos que
+modificar las variables categóricas en numéricas. A continuación
+explicaremos como se ha alterado cada variable.
+
+**genero_fav:** hemos generado variables dummy, es decir, variables
+numéricas que sirven para representar las categóricas. En este caso
+utilizamos la secuencia 0 y 1, en el caso de género favorito se
+generarán nuevas variables que representen cada género de música y en
+cada fila aparecerá 1 ó 0 dependiendo de si en el género favorito de ese
+encuestado o no respectivamente.
+
+**plataforma:** puesto que en el EDA habíamos observado que la variable
+plataforma no influía en nuestro target y, además, nos generaría
+numerosas variables nuevas para incluir en el PCA ya que seguiría el
+mismo patrón con las variables dummy que genero_fav solo que 1
+representaría si escucha en esa plataforma y 0 si no. Para tratar de
+obtener unos resultados más uniformes evitando incorporar dimensiones
+sin utilidad, eliminaremos esta variable antes de realizar el PCA.
+
+**trabajando,instrumentista,músico,explorador,extranjero:** en el caso
+de estas cinco variables, tenemos un claro ejemplo de binariedad ya que
+se clasifican en "yes" y "no", que se representarán con 1 y 0
+respectivamente.
+
+**Variables frecuencia:** en las distintas variables de frecuencia de
+escucha aparecen cuatro categorías según el ritmo en que cada encuestado
+ha escuchado música. En este caso, se utilizarán los valores numéricos 0
+para "never", 1 para "rarely", 3 para "sometimes" y 5 para "very
+frequently".
+
+Nuestras variables categóricas tienen un orden de más a menos, por lo
+que partimos de que sí tiene un sentido de que haya categorías
+relacionadas a números mayores. Aun así, somos conscientes de que
+asignarles valores a las categorías hace que les demos una
+interpretación de forma indirecta. (Por ejemplo, si asignamos el valor 2
+a una categoría A y el valor 4 a una categoría B, estamos diciendo de
+forma indirecta que ser de la categoría B es el doble que ser de la
+categoría A). Por ello hemos visto adecuado asignar los siguientes
+valores: Never es 0, como implica no escuchar nunca un género es
+adecuado ya que si las siguientes categorías tienen otros números
+positivos realmente aunque hay una distancia no hay una relación de
+multiplicidad pues por mucho que multipliques 0 sigue siendo 0. Luego
+respecto a las otras tres categorias rarely, sometimes y very frequently
+, consideramos que tienen una distancia equitativa entre ellas y por
+ello les asignamos los valores 1, 3 y 5 respectivamente.
+
+##Reducción de la dimensionalidad sobre todas nuestras variables
+
+```{r, include=FALSE}
+# Modificamos la variable genero_fav
+generos <- as.data.frame(
+  model.matrix(~ genero_fav - 1, data = datos_train_imp)
+)
+names(generos) <- sub("genero_fav", "genero_", names(generos))
+
+# Eliminamos la variable original de genero_fav y la variable plataforma y añadimos las nuevas
+datos_pca <- cbind(
+  datos_train_imp %>% dplyr::select(-genero_fav,-plataforma),
+  generos
+)
+
+
+#Modificamos las variables binarias trabajando,instrumentisra,musico,explorador,extranjero
+datos_pca <- datos_pca %>%
+  mutate(across(
+    c(trabajando, instrumentista, musico, explorador, extranjero),
+    ~ case_when(
+      tolower(as.character(.x)) == "yes" ~ 1,
+      tolower(as.character(.x)) == "no" ~ 0,
+      TRUE ~ NA_real_
+    )
+  ))
+
+#Modificamos a variable numerica las variables frecuencia
+datos_pca <- datos_pca %>%
+  mutate(across(
+    starts_with("f_"),
+    ~ case_when(
+      tolower(as.character(.x)) == "never" ~ 0,
+      tolower(as.character(.x)) == "rarely" ~ 1,
+      tolower(as.character(.x)) == "sometimes" ~ 3,
+      tolower(as.character(.x)) == "very frequently" ~ 5,
+      TRUE ~ NA_real_
+    )
+  ))
+
+# Comprobar el tipo de cada variable
+sapply(datos_pca, class)
+
+```
+
+Una vez modificadas las variables, continuamos excluyendo la variable
+objetivo (efectos) ya que el PCA es una técnica no supervisada y no
+utiliza la variable respuesta. También centramos las variables y las
+estandarizamos para que variables en distintas escalas no salgan
+dominantes por su magnitud. Calculamos la varianza explicada por cada
+componente principal y el porcentaje acumulado para evaluar cuánta
+información recoge cada dimensión.
+
+```{r}
+#| echo: false
+datos_pca_final <- datos_pca %>%
+  dplyr::select(-efectos)
+
+pca <- prcomp(
+  datos_pca_final,
+  center = TRUE,
+  scale. = TRUE
+)
+
+summary(pca)
+pca$rotation[, 1]
+
+fviz_eig(pca,
+         addlabels = TRUE,
+         ncp = ncol(datos_pca_final),labelsize=1.5)
+# la estandarizacion con scale() es fundamental porque k-medias se basa en distancias, sino estandarizamos con escalas mayores podrían tener un peso excesivo en la formación de los clusters.
+
+
+```
+
+```{r}
+#Varianza explicada por cada componente
+varianza <- pca$sdev^2 / sum(pca$sdev^2)
+
+tabla_varianza <- data.frame(
+  Componente = paste0("PC", seq_along(varianza)),
+  Varianza = round(varianza * 100, 2),
+  Acumulada = round(cumsum(varianza) * 100, 2)
+)
+
+tabla_varianza
+
+```
+
+El diagrama de barras nos ha servido para poder visualizar la varianza
+que aporta cada componente principal, apareciendo en el eje horizontal
+las 41 dimensiones (componentes principales) obtenidas, y en el eje
+vertical el porcentaje de varianza explicada por cada componente de
+forma individual.
+
+Además, la tabla generada nos irá mostrando la varianza acumulada
+obtenida. Se ve que la primera dimensión recoge el mayor porcentaje (en
+torno al 9.77%) descendiendo gradualmente a lo largo del resto de
+dimensiones hasta llegar a 0% en la última.
+
+Avanza de forma escalonada de la dimensión 10 en adelante, donde ya se
+supera el 50% acumulado, por lo que se necesitan bastantes dimensiones
+para acumular un porcentaje alto de varianza total.
+
+```{r}
+# Asignamos un color a cada categoría
+colores <- c(
+  "Improve" = "#CAFF70",
+  "No effect" = "#009ACD",
+  "Worsen" = "#B22222"
+)
+
+#Obtenemos el color de cada observación
+color_puntos <- colores[as.character(datos_train_imp$efectos)]
+
+#Representamos las cinco primeras componentes
+pairs(
+  pca$x[, 1:5],
+  col = color_puntos,
+  pch = 19,
+  cex = 0.7,
+  cex.labels = 1.5,
+  cex.axis = 0.8
+)
+
+#Añadimos la leyenda
+legend(
+  x = "topright", 
+  inset = c(-0.35, 0.1), # Mueve la leyenda hacia la derecha fuera de la matriz
+  legend = names(colores),
+  col = colores,
+  pch = 19,
+  cex = 0.8,
+  bty = "n"              # Sin caja para que se vea más limpio
+)
+
+
+```
+
+De las 41 componentes principales obtenidas en el PCA, hemos
+seleccionado las 5 primeras para representarlas en una matriz de
+diagramas de dispersión, donde cada punto representa una observación de
+nuestro conjunto de datos y se han coloreado según la variable objetivo,
+efecto (*Improve,Worsen, No effect*). En cada cuadrícula hemos
+enfrentado dos componentes principales para ver si se distribuyen de
+manera diferentes.
+
+Esto lo hemos realizado con objetivo de ver si encontramos patrones
+entre los puntos de distintos colores puesto que si determinadas
+categorías tienden a centrarse en regiones diferentes podría significar
+que hay datos asociados a la variable objetivo. Sin embargo, como
+podemos observar, los datos aparecen entremezclados en la parte central
+de los gráficos por lo que estas componentes principales no permiten
+distinguir claramente los grupos según los efectos.
+
+En conclusión, al obtener estos resultados no tendría mucho sentido
+aplicar el PCA sobre nuestro conjunto de datos puesto que no se observan
+unos patrones visuales claros,y necesitaríamos 10 componentes
+principales solo para obtener un 50% de la información, por lo que no
+existiría una reducción significativa de la dimensionalidad, pudiendo
+apoyar esta afirmación con lo obtenido en el diagrama. Este problema
+puede haber venido dado por el gran número de variables dummy (las
+relacionadas con genero favorito) puesto que nos generan muchas
+variables nuevas con poca densidad que nos pueden influenciar el
+resultado.
+
+Como solución para este problema vamos a aplicar el escalado
+multidimensional (MDS) ya que este nos permitirá trabajar también con
+las variables categóricas aunque eliminando igualmente la variable
+plataforma por la misma justificación que en PCA, ya que no es
+influyente en nuestra variable objetivo.
+
+Utilizaremos la distancia de Gower para poder trabajar con las variables
+no numéricas y calcular similitudes entre observaciones.
+
+```{r, include=FALSE}
+# Seleccionamos todas las variables explicativas
+datos_mds <- datos_train_imp %>%
+  dplyr::select(-efectos,-plataforma)
+
+# Comprobamos los tipos de las variables
+sapply(datos_mds, class)
+```
+
+De esta forma podemos conservar la naturaleza de cada variable. A
+continuación, calculamos la matriz de disimilitudes de Gower, en ella un
+valor próximo a 0 indica que las observaciones son muy similares y 1 en
+el caso contrario.
+
+```{r}
+#Calculamos las distancias de Gower con las observaciones
+d <- daisy(
+  datos_mds,
+  metric = "gower"
+)
+
+# Mostramos un fragmento de la matriz de disimilitudes
+round(as.matrix(d)[1:5, 1:5], 2)
+```
+
+A pesar de que los valores estén cercanos a 0, todavía no podemos sacar
+conclusiones sobre las agrupaciones. Ahora calculamos los autovalores de
+la matriz para decidir cuántas dimensiones conservar.
+
+```{r}
+# Aplicamos el MDS con 20 dimensiones
+mds <- cmdscale(
+  d,
+  k = 20,
+  eig = TRUE
+)
+
+# Mostramos los diez primeros autovalores
+head(mds$eig, 20)
+
+# Extraemos las coordenadas de las observaciones
+coord <- as.data.frame(mds$points)
+
+# Nombramos las columnas
+colnames(coord) <- paste0("Dim", 1:ncol(coord))
+
+# Comprobamos las dimensiones disponibles
+colnames(coord)
+
+
+# Seleccionamos todos los autovalores positivos
+eig_positivos <- mds$eig[mds$eig > 0]
+
+# Calculamos el porcentaje de cada autovalor
+porcentaje <- eig_positivos / sum(eig_positivos) * 100
+
+# Creamos la tabla con todas las dimensiones
+tabla_porcentajes <- data.frame(
+  Dimension = paste("Dimensión", seq_along(eig_positivos)),
+  Autovalor = eig_positivos,
+  Porcentaje = porcentaje,
+  Porcentaje_acumulado = cumsum(porcentaje)
+)
+
+# Mostramos la tabla completa
+knitr::kable(
+  tabla_porcentajes,
+  digits = 2,
+  col.names = c(
+    "Dimensión",
+    "Autovalor",
+    "Porcentaje (%)",
+    "Porcentaje acumulado (%)"
+  ),
+  caption = "Autovalores y porcentajes de todas las dimensiones positivas"
+)
+```
+
+Para calcular los porcentajes acumulados se han seleccionado únicamente
+los autovalores positivos, que van decreciendo, esto significa que las
+primeras dimensiones tienen una mayor importancia en la representación
+de disimilitudes. Al analizar los autovalores en mayor profundidad
+observamos que la primera dimensión representa un 12.04%, la segunda
+dimensión un 8.41% obteniendo 20.45% total.
+
+Aplicamos el método del codo y observamos en la primera gráfica que el
+codo a partir del cual la gráfica se estabiliza sería en la dimensión 5
+ó 6, representando un 37.64% ó 42.09%.
+
+```{r}
+plot_ly(
+  data = tabla_porcentajes,
+  x = ~seq_along(Autovalor),
+  y = ~Autovalor,
+  type = "scatter",
+  mode = "lines+markers",
+  line = list(color = "steelblue", width = 2),
+  marker = list(color = "steelblue", size = 5),
+  text = ~paste(
+    "Dimensión:", Dimension,
+    "<br>Autovalor:", round(Autovalor, 2)
+  ),
+  hoverinfo = "text"
+) %>%
+  plotly::layout(
+    title = "Método del codo del MDS",
+    xaxis = list(
+      title = "Dimensiones",
+      dtick = 5
+    ),
+    yaxis = list(title = "Autovalores")
+  ) %>%
+  config(
+    displayModeBar = FALSE,
+    staticPlot = FALSE,
+    scrollZoom = FALSE
+  )
+datos_codo <- tabla_porcentajes[1:30, ]
+
+plot_ly(
+  data = datos_codo,
+  x = ~seq_len(nrow(datos_codo)),
+  y = ~Autovalor,
+  type = "scatter",
+  mode = "lines+markers",
+  line = list(color = "steelblue", width = 2),
+  marker = list(color = "steelblue", size = 6),
+  text = ~paste(
+    "Dimensión:", Dimension,
+    "<br>Autovalor:", round(Autovalor, 2)
+  ),
+  hoverinfo = "text"
+) %>%
+  plotly::layout(
+    title = "Método del codo del MDS",
+    xaxis = list(
+      title = "Dimensiones",
+      dtick = 5
+    ),
+    yaxis = list(title = "Autovalores")
+  ) %>%
+  config(
+    displayModeBar = FALSE,
+    staticPlot = FALSE,
+    scrollZoom = FALSE
+  )
+
+
+```
+
+Tras analizar estas dimensiones y sus porcentajes acumulados observamos
+que para conseguir mayor información sería necesario un alto número de
+dimensiones en cuyo caso no existiría una reducción especialmente buena.
+Además, una reducción excesiva de las dimensiones podría implicar una
+pérdida considerable de la información, por lo que posiblemente sea más
+adecuado mantener las variables originales.
+
+```{r}
+
+
+dimensiones <- c(2, 3, 9, 12, 20, 26, 28)
+
+tabla_acumulada <- data.frame(
+  Dimensiones = paste(dimensiones, "dimensiones"),
+  Porcentaje = round(
+    tabla_porcentajes$Porcentaje_acumulado[dimensiones], 2
+  )
+)
+
+# Mantener el orden de las dimensiones
+tabla_acumulada$Dimensiones <- factor(
+  tabla_acumulada$Dimensiones,
+  levels = rev(tabla_acumulada$Dimensiones)
+)
+
+ggplot(tabla_acumulada, aes(x = Porcentaje, y = Dimensiones)) +
+  geom_col(fill = "#269B82", width = 0.6) +
+  geom_text(
+    aes(label = paste0(Porcentaje, "%")),
+    hjust = -0.15,
+    size = 3.8
+  ) +
+  scale_x_continuous(
+    limits = c(0, 100),
+    breaks = seq(0, 100, 10)
+  ) +
+  labs(
+    title = "Información acumulada según el número de dimensiones",
+    x = "Información acumulada (%)",
+    y = NULL
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(
+      hjust = 0.5,
+      face = "bold"
+    ),
+    axis.title.x = element_text(face = "bold"),
+    panel.grid.major.y = element_blank()
+  )
+
+
+```
+
+##Reducción sobre las variables frecuencia
+
+Realizaremos a continuación el escalado multidimensional exclusivamente
+sobre las frecuencias de escucha de los géneros, utilizando de nuevo la
+distancia de Gower, buscando identificar posibles patrones en el consumo
+de música y descubrir si existen perfiles de oyentes con preferencias
+similares. Primeramente tomamos únicamente las variables de frecuencia.
+
+```{r , include=FALSE}
+# Seleccionamos únicamente las frecuencias musicales
+datos_mds_frec <- datos_train_imp %>%
+  dplyr::select(starts_with("f_"))
+
+# Comprobamos las variables seleccionadas
+colnames(datos_mds_frec)
+
+# Comprobamos que son factores ordinales
+sapply(datos_mds_frec, is.ordered)
+
+# Comprobamos los valores ausentes
+colSums(is.na(datos_mds_frec))
+```
+
+Calculamos las distancias de Gower.
+
+```{r}
+# Calculamos la matriz de disimilitudes de Gower
+d_frec <- daisy(
+  datos_mds_frec,
+  metric = "gower"
+)
+
+# Mostramos un fragmento de la matriz
+round(as.matrix(d_frec)[1:5, 1:5], 2)
+```
+
+Cuanto más cercanos a cero los valores de la matriz más similares serán
+sus hábitos de escucha musical, sin embargo, con los resultados
+obtenidos no se puede afirmar todavía que existan agrupaciones musicales
+diferenciadas. A continuación, aplicamos MDS, tomando inicialmente 10
+dimensiones
+
+```{r}
+# Aplicamos el escalamiento multidimensional
+mds_frec <- cmdscale(
+  d_frec,
+  k = 10,
+  eig = TRUE
+)
+
+# Mostramos los primeros autovalores
+head(mds_frec$eig, 20)
+
+# Extraemos las coordenadas
+coord_frec <- as.data.frame(mds_frec$points)
+
+# Nombramos las dimensiones
+colnames(coord_frec) <- paste0(
+  "Dim", 1:ncol(coord_frec)
+)
+
+head(coord_frec)
+
+# Seleccionamos todos los autovalores positivos
+eig_positivos_frec <- mds_frec$eig[mds_frec$eig > 0]
+
+# Calculamos los porcentajes
+porcentaje_frec <- eig_positivos_frec /
+  sum(eig_positivos_frec) * 100
+
+# Creamos la tabla
+tabla_frec <- data.frame(
+  Dimension = seq_along(eig_positivos_frec),
+  Autovalor = eig_positivos_frec,
+  Porcentaje = porcentaje_frec,
+  Porcentaje_acumulado = cumsum(porcentaje_frec)
+)
+
+# Mostramos las primeras 16 dimensiones
+knitr::kable(
+ tabla_frec,
+  digits = 2,
+  col.names = c(
+    "Dimensión",
+    "Autovalor",
+    "Porcentaje (%)",
+    "Porcentaje acumulado (%)"
+  ),
+  caption = "Autovalores y porcentajes de todas las dimensiones positivas"
+)
+```
+
+Habiendo aplicado MDS exclusivamente sobre las frecuencias musicales
+encontramos mejores resultados, para superar el 50% son necesarias 6
+dimensiones. Aplicamos de nuevo el método del codo,
+
+```{r}
+
+# Seleccionamos las primeras 30 dimensiones
+datos_codo_frec <- head(tabla_frec, 89)
+
+# Representamos el método del codo
+plot_ly(
+  data = datos_codo_frec,
+  x = ~Dimension,
+  y = ~Autovalor,
+  type = "scatter",
+  mode = "lines+markers",
+  line = list(color = "steelblue", width = 2),
+  marker = list(color = "steelblue", size = 5),
+  text = ~paste(
+    "Dimensión:", Dimension,
+    "<br>Autovalor:", round(Autovalor, 2),
+    "<br>Porcentaje:", round(Porcentaje, 2), "%",
+    "<br>Porcentaje acumulado:",
+    round(Porcentaje_acumulado, 2), "%"
+  ),
+  hoverinfo = "text"
+) %>%
+  plotly::layout(
+    title = "Método del codo del MDS de frecuencias musicales",
+    xaxis = list(
+      title = "Dimensiones",
+      dtick = 5
+    ),
+    yaxis = list(title = "Autovalores")
+  ) %>%
+  config(
+    displayModeBar = FALSE,
+    staticPlot = FALSE,
+    scrollZoom = FALSE
+  )
+```
+
+Observamos una disminución significante en los autovalores de las cinco
+primeras dimensiones, estabilizándose a partir de la sexta dimensión,
+aunque no existe un codo completamente definido y la información sigue
+estando bastante dispersa entre las distintas dimensiones
+
+```{r}
+
+# Añadimos la información de cada individuo
+coord_frec$Individuo <- seq_len(nrow(coord_frec))
+coord_frec$genero_fav <- datos_train_imp$genero_fav
+
+# Añadimos las frecuencias musicales
+coord_frec <- bind_cols(
+  coord_frec,
+  datos_mds_frec
+)
+
+# Generamos la información interactiva
+coord_frec$info <- paste0(
+  "<b>Individuo: </b>", coord_frec$Individuo,
+  "<br>Género favorito: ", coord_frec$genero_fav,
+  "<br>Dimensión 1: ", round(coord_frec$Dim1, 3),
+  "<br>Dimensión 2: ", round(coord_frec$Dim2, 3)
+)
+
+# Incorporamos las frecuencias de cada género
+for (variable in names(datos_mds_frec)) {
+  coord_frec$info <- paste0(
+    coord_frec$info,
+    "<br>", variable, ": ", coord_frec[[variable]]
+  )
+}
+
+# Creamos el gráfico
+grafico_frec <- ggplot(
+  coord_frec,
+  aes(x = Dim1, y = Dim2, text = info)
+) +
+  geom_point(
+    color = "#269B82",
+    alpha = 0.6,
+    size = 2
+  ) +
+  labs(
+    title = "MDS de frecuencias musicales",
+    x = "Dimensión 1",
+    y = "Dimensión 2"
+  ) +
+  theme_minimal()
+
+# Convertimos el gráfico en interactivo
+ggplotly(grafico_frec, tooltip = "text") %>%
+  config(
+    displayModeBar = FALSE,
+    staticPlot = FALSE,
+    scrollZoom = FALSE
+  )
+
+
+# Añadimos el género favorito
+coord_frec$genero_fav <- datos_train_imp$genero_fav
+
+# Creamos el gráfico
+grafico_fav <- ggplot(
+  coord_frec,
+  aes(
+    x = Dim1,
+    y = Dim2,
+    color = genero_fav,
+    text = info
+  )
+) +
+  geom_point(alpha = 0.7, size = 2) +
+  labs(
+    title = "MDS según el género musical favorito",
+    x = "Dimensión 1",
+    y = "Dimensión 2",
+    color = "Género favorito"
+  ) +
+  theme_minimal()
+
+# Convertimos el gráfico en interactivo
+ggplotly(grafico_fav, tooltip = "text") %>%
+  config(
+    displayModeBar = FALSE,
+    staticPlot = FALSE,
+  
+    scrollZoom = FALSE
+  )
+```
+
+Hemos representado gráficamente dos de las dimensiones obtenidas en el
+MDS. En la primera se muestra la aplicación a las frecuencias musicales,
+observándose un conjunto de puntos con mayor concentración en la zona
+central pero sin agrupaciones claramente diferenciadas.
+
+Por otro lado, en el segundo gráfico se ha incorporado el género de
+música favorito para diferenciar a los individuos por colores,
+apreciando un considerable solapamiento entre las distintas categorías
+aunque se pueden apreciar algunos géneros que aparecen más cercanos como
+el Rock y el Metal no existe una tendencia clara. Esto podría indicar
+que el género de música no determina patrones en los individuos. No
+obstante, al estar representando dos dimensiones que aportan entorno al
+28% no podemos determinar todavía que no existan patrones.
+
+Como todavía no sabemos con certeza que exista algún patrón, vamos a
+analizar qué géneros musicales están asociadas a las seis primeras
+dimensiones, que acumulan el 51%. Para ello aplicaremos la correlación
+de Spearman entre las frecuencias de escucha de los distintos géneros y
+las coordenadas de los individuos en cada dimensión, que nos medirá si
+cuando aumenta una variable, la otra tiende a aumentar o a disminuir,
+permitiéndonos relacionar las variables originales con las nuevas
+dimensiones.
+
+A partir de la tabla obtenida observamos algunos valores elevados
+remarcados en negro, esto significará por ejemplo en la dimensión 1 con
+Hip Hop con 0.76, R&B con 0.75 y Rap con 0.7 nos indicará que los
+individuos con valores elevados en la dimensión 1 tenderán a escuchar
+con mayor frecuencia estos tres géneros.
+
+Por otro lado, los individuos con valores elevados en la dimensión 2
+tienden a escuchar con mayor frecuencia Metal (0.77), Rock (0.75), Folk
+(0.64). Se ha utilizado esta correlación debido al carácter ordinal de
+las variables frecuencia. En caso de la dimensión 3 donde aparece un
+valor negativo significará que los individuos con coordenadas mas bajas
+tendrán tendencia a escuchar música clásica (-0.71). Para visualizarlo
+mejor se ha realizado también un mapa de calor.
+
+```{r}
+# Calculamos la correlación de Spearman
+# entre cada frecuencia y las cinco primeras dimensiones
+
+cor_frec <- sapply(datos_mds_frec, function(x) {
+  sapply(coord_frec[, paste0("Dim", 1:6), drop = FALSE], function(y) {
+    cor(
+      as.integer(x),
+      y,
+      method = "spearman",
+      use = "complete.obs"
+    )
+  })
+})
+
+# Transponemos la matriz
+cor_frec <- t(cor_frec)
+
+# Destacamos en negrita las correlaciones fuertes
+tabla_cor <- as.data.frame(cor_frec)
+
+tabla_cor[] <- lapply(tabla_cor, function(x) {
+  ifelse(
+    abs(x) >= 0.60,
+    paste0("<b>", sprintf("%.2f", x), "</b>"),
+    sprintf("%.2f", x)
+  )
+})
+
+# Mostramos la tabla
+knitr::kable(
+  tabla_cor,
+  format = "html",
+  escape = FALSE,
+  align = "c",
+  caption = "Correlaciones de Spearman"
+)
+
+# Representación mediante un mapa de calor
+cor_frec_df <- as.data.frame(cor_frec)
+
+cor_frec_df$Genero <- rownames(cor_frec_df)
+
+cor_frec_largo <- cor_frec_df %>%
+  pivot_longer(
+    cols = starts_with("Dim"),
+    names_to = "Dimension",
+    values_to = "Correlacion"
+  )
+
+ggplot(cor_frec_largo, aes(
+  x = Dimension,
+  y = Genero,
+  fill = Correlacion
+)) +
+  geom_tile(color = "white") +
+  geom_text(
+    aes(
+      label = sprintf("%.2f", Correlacion),
+      fontface = ifelse(
+        abs(Correlacion) >= 0.60,
+        "bold",
+        "plain"
+      )
+    ),
+    size = 3
+  ) +
+  scale_fill_gradient2(
+    low = "#2166AC",
+    mid = "white",
+    high = "#B2182B",
+    midpoint = 0,
+    limits = c(-1, 1)
+  ) +
+  labs(
+    title = "Relación entre géneros musicales y dimensiones",
+    x = "Dimensiones del MDS",
+    y = "Género musical",
+    fill = "Spearman"
+  ) +
+  theme_minimal()
+```
+
+Tras un largo análisis de la dimensionalidad de las variables, se ha
+observado que los resultados no proporcionan evidencia suficiente para
+justificar las sustitución de las variables originales por un conjunto
+reducido de dimensiones. Aunque hemos podido identificar ciertos
+patrones de consumo a partir de la correlación de Spearman, no se
+encuentra una separación clara entre los individuos ni una agrupación
+diferenciada en función de las preferencias musicales. Además, las seis
+primeras dimensiones representan únicamente un 51%, por lo que habría
+una pérdida considerable de información. En consecuencia, decidiremos
+mantener todas las variables originales para los análisis posteriores,
+preservando toda la información.
+
+## Prueba Vamos a probar a hacer PCA sobre nuestras variables frecuencia.
+
+Vamos a utilizar el test de KMO, pues sirve para saber si nuestros datos
+son adecuados para hacer un análisis factorial de la dimensionalidad.
+Luego su comparación global con variables permite evaluar diferencias o
+relaciones entre grupos en conjunto antes de hacer análisis
+individuales. Usamos MSA(Measure of Sampling Adequacy o Medida de
+Adecuación Muestral), el cual es un índice estadístico que mide qué
+tanto se relaciona una variable individual con todas las demás dentro de
+un mismo conjunto de datos.
+
+```{r}
+
+# 1. Extraer variables de frecuencia y pasar a numéricas (misma escala que en tu PCA)
+frecuencias_PCA <- datos_train_imp %>%
+  dplyr::select(dplyr::starts_with("f_")) %>%
+  dplyr::mutate(dplyr::across(dplyr::everything(), ~ dplyr::case_when(
+    tolower(as.character(.x)) == "never" ~ 0,
+    tolower(as.character(.x)) == "rarely" ~ 1,
+    tolower(as.character(.x)) == "sometimes" ~ 3,
+    tolower(as.character(.x)) == "very frequently" ~ 5,
+    TRUE ~ NA_real_
+  )))
+stopifnot(!anyNA(frecuencias_PCA))
+
+#Función KMO (global y por variable)
+kmo_test_r <- function(X) {
+  X <- as.matrix(X)
+  R <- cor(X, use = "complete.obs")
+  R_inv <- tryCatch(solve(R), error = function(e) MASS::ginv(R))
+  
+  d <- sqrt(diag(R_inv))
+  partial_corr <- -R_inv / outer(d, d)
+  diag(partial_corr) <- 0
+  
+  R_offdiag <- R
+  diag(R_offdiag) <- 0
+  
+  sum_r2 <- sum(R_offdiag^2)
+  sum_pr2 <- sum(partial_corr^2)
+  kmo_overall <- sum_r2 / (sum_r2 + sum_pr2)
+  
+  kmo_per_var <- colSums(R_offdiag^2) / (colSums(R_offdiag^2) + colSums(partial_corr^2))
+  
+  list(overall = kmo_overall, per_var = kmo_per_var)
+}
+#Genero la tabla de la comparación
+kmo_res <- kmo_test_r(frecuencias_PCA)
+cat(sprintf("KMO global: %.3f\n", kmo_res$overall))
+tabla_kmo <- data.frame(
+  Genero = colnames(frecuencias_PCA),
+  MSA_KMO = round(kmo_res$per_var, 3)
+) %>%
+  arrange(MSA_KMO)
+print(tabla_kmo, row.names = FALSE)
+```
+
+Vemos que el KMO global nos da 0,685 , dependiendo del contexto, si
+fuese menos de 0.5 o 0.6 no se consideraría para hacer análisis, sin
+embargo el rango de 0.6-0.69 suele ser regular y el rango 0.7-0.79 más
+aceptable, como vemos nos quedamos al límite del rango aceptable por lo
+que vamos a continuar profundizando para ver si nos es de utilidad
+reducir la dimensionalidad.
+
+Luego el MSA muestra una variabilidad considerable entre los distintos
+géneros musicales, con valores comprendidos entre 0.539 y 0.829. Por un
+lado, géneros como el R&B (0.829), la música latina (0.821), el lo-fi
+(0.777), el K-pop (0.775) y el pop (0.701) presentan niveles altos
+(superiores a 0.7) que indica una fuerte correlación compartida y los
+posiciona como variables óptimas para conformar los factores principales
+del pca. Un segundo bloque, compuesto por estilos como el hip-hop
+(0.687), EDM (0.683), rap (0.678), jazz (0.659), gospel (0.653), folk
+(0.650) y metal (0.606), alcanzan unos valores bastante elevados (≥
+0.60). Por el contrario, el resto de géneros obtienen puntuaciones
+inferiores a 0.60, lo que sugiere una baja correlación parcial con el
+resto de la matriz de correlaciones, es decir, tienen realciones
+aisladas y comparten poca relación con el grupo general..
+
+```{r, include=FALSE}
+#por si quisieramos mostrarla
+library(ggplot2)
+
+# 1. Calcular la matriz de correlaciones
+matriz_cor <- cor(frecuencias_PCA, use = "pairwise.complete.obs")
+
+# 2. Convertir la matriz a formato tabla para graficarla
+datos_grafico <- as.data.frame(as.table(matriz_cor))
+colnames(datos_grafico) <- c("Genero1", "Genero2", "Correlacion")
+
+# 3. Pintar el mapa de calor (Heatmap)
+ggplot(datos_grafico, aes(x = Genero1, y = Genero2, fill = Correlacion)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = round(Correlacion, 2)), size = 3) +
+  scale_fill_gradient2(low = "#D95F02", mid = "white", high = "#1B9E77", 
+                       midpoint = 0, limit = c(-1, 1), name = "Correlación") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, vjust = 1, hjust = 1),
+        axis.title = element_blank()) +
+  labs(title = "Matriz de Correlaciones de Géneros Musicales")
+
+```
+
+```{r}
+#PCA estandarizado sobre las frecuencias
+pca_frec <- prcomp(frecuencias_PCA, center = TRUE, scale. = TRUE)
+
+autovalores <- pca_frec$sdev^2
+var_ratio <- (autovalores / sum(autovalores)) * 100
+cum_var <- cumsum(var_ratio)
+n_kaiser <- sum(autovalores > 1)
+
+cat(sprintf("Componentes con autovalor > 1 (criterio de Kaiser): %d\n", n_kaiser))
+cat(sprintf("Varianza explicada por las 4 primeras componentes: %.1f%%\n", cum_var[4]))
+cat(sprintf("Varianza explicada por las 5 primeras componentes: %.1f%%\n", cum_var[5]))
+
+df_pca_res <- data.frame(
+  Componente = seq_along(autovalores),
+  Autovalor = autovalores,
+  Var_Individual = var_ratio,
+  Var_Acumulada = cum_var
+)
+# Tabla de varianza explicada
+tabla_varianza <- data.frame(
+  Componente = paste0("PC", seq_along(autovalores)),
+  Varianza = round(var_ratio, 2),
+  Acumulada = round(cum_var, 2)
+)
+
+tabla_varianza
+
+# 5. Gráfico doble: Scree plot (izquierda) y varianza explicada (derecha)
+p_scree <- ggplot(df_pca_res, aes(x = Componente, y = Autovalor)) +
+  geom_line(linewidth = 0.9) +
+  geom_point(size = 2.5) +
+  geom_hline(yintercept = 1, linetype = "dashed", linewidth = 0.8) +
+  scale_x_continuous(breaks = df_pca_res$Componente) +
+  labs(
+    title = "Scree plot (autovalores)",
+    x = "Componente",
+    y = "Autovalor"
+  ) +
+  theme_minimal()
+
+p_var <- ggplot(df_pca_res, aes(x = Componente)) +
+  geom_col(aes(y = Var_Individual)) +
+  geom_line(aes(y = Var_Acumulada), linewidth = 0.9) +
+  geom_point(aes(y = Var_Acumulada), size = 2.2) +
+  geom_hline(yintercept = 50, linetype = "dotted", linewidth = 0.8) +
+  scale_x_continuous(breaks = df_pca_res$Componente) +
+  labs(
+    title = "Varianza explicada",
+    x = "Componente",
+    y = "% varianza explicada"
+  ) +
+  theme_minimal()
+
+p_scree + p_var
+```
+
+A partir de estos resultados podemos concluir que el PCA nos ha
+proporcionado una posible reducción dimensionalidad, puesto que la
+información no está tan dispersa en las distintas dimensiones como hemos
+visto en el PCA anterior que habíamos hecho para todas las variables. En
+este caso podemos obtener hasta un 63,54% de la información con tan solo
+seis dimensiones, pudiendo considerar una reducción significante de la
+dimensionalidad.
+
+Aun así al ser un conjunto de variables aislado y por tiempo, dejaremos el estudio
+de este hallazgo para un futuro.
+
+# Aprendizaje no supervisado
+
+Tras los resultados del PCA y MDS, teniendo en cuenta que no nos ha
+interesado reducir la dimensionalidad, vamos a ver si nos interesa hacer
+clustering ya sea jerárquico o no jerárquico.
+
+```{r, include=FALSE}
+#preparación de datos
+library(dplyr)
+datos_train_cluster <- datos_train_imp %>%
+  # 1. Convertir factores binarios ("Yes"/"No") a numérico (1/0)
+  mutate(across(
+    c(trabajando, instrumentista, musico, explorador, extranjero),
+    ~ ifelse(as.character(.x) == "Yes", 1, 0)
+  )) %>%
+  
+  # 3. (Opcional) Convertir 'efectos' a escala numérica (-1, 0, 1)
+  mutate(
+    efectos_num = case_when(
+      as.character(efectos) == "Worsen"    ~ -1,
+      as.character(efectos) == "No effect" ~  0,
+      as.character(efectos) == "Improve"   ~  1,
+      TRUE ~ NA_real_
+    )
+  )
+  
+   #Modificamos a variable numerica las variables frecuencia
+ datos_train_cluster <- datos_train_cluster %>%
+  mutate(across(
+    starts_with("f_"),
+    ~ case_when(
+      tolower(as.character(.x)) == "never" ~ 0,
+      tolower(as.character(.x)) == "rarely" ~ 1,
+      tolower(as.character(.x)) == "sometimes" ~ 3,
+      tolower(as.character(.x)) == "very frequently" ~ 5,
+      TRUE ~ NA_real_
+    )
+  ))
+datos_train_cluster<- datos_train_cluster %>%
+  dplyr::select(-plataforma)
+# Verificar que las variables transformadas sean numéricas y sin NAs
+str(datos_train_cluster)
+colSums(is.na(datos_train_cluster))
+# Comprobar el tipo de cada variable
+sapply(datos_train_cluster, class)
+
+
+```
+
+## Clustering no Jerárquico
+### k-medoides
+
+Empezamos con métodos no jerárquicos. Teniendo los datos preparados para
+poder aplicar clustering, procedemos a utilizar las k-medoides como primer
+acercamiento a un clustering no jerárquico.
+
+Vamos a usar un conjunto de datos sin variables dummy de los géneros
+favoritos, pues es una variable que como vimos a partir de los
+resultados del análisis exploratorio, además de lo probado en la
+reducción de la dimensionalidad, observamos que la variable `genero_fav`
+no separaba por sí sola patrones claros de comportamiento, además
+crear esas variables dummy aumentaría demasiado la dimensionalidad de
+nuestros datos. Es por ello que continuaremos con el conjunto de datos
+sin dummies.
+
+Además es por tener en cuenta que nuestros datos son principalmente
+categóricos que optamos por usar k-medoides en vez de k-means.
+Para ello calcularemos nuestra matriz de distancia de gower, cuya
+distancia para dos observaciones se define como:
+$$d_{ij} = \frac{\sum_{k=1}^{p} w_{ijk} \, \delta_{ijk}}{\sum_{k=1}^{p} w_{ijk}}$$
+
+Una vez calculada la matriz de distancias, la usaremos con el método de
+la silueta para valorar el número de clusters que podremos tener. Usamos
+este método en particular pues hemos considerado que es el que mejor se
+adapta a la naturaleza de nuestros datos (ya que este método se basa en
+la distancia entre observaciones y estamos usando distancias de gower lo
+que concuerda con esa lógica).
+
+```{r,include=FALSE}
+# Preparamos el conjunto de datos sin la variable objetivo ni 'efectos_num'
+# Conservamos los tipos de variables (numéricas, binarias, frecuencias y género favorito)
+datos_gower_cluster <- datos_train_cluster %>%
+  dplyr::select(-dplyr::any_of(c("efectos")))
+
+datos_gower_cluster<- datos_gower_cluster %>%
+  dplyr::select(-efectos_num)
+# Calculamos la matriz de disimilitudes de Gower (0 = muy similares, 1 = muy distintos)
+d_gower <- daisy(
+  datos_gower_cluster,
+  metric = "gower"
+)
+
+head(datos_gower_cluster)
+```
+
+```{r}
+#| label: silueta-menoides
+#| echo: false
+#| message: false
+#| warning: false
+# Evaluamos el ancho medio de la silueta para k = 2 a 10 usando PAM sobre Gower
+sil_width <- sapply(2:10, function(k) {
+  set.seed(123)
+  pam_fit <- pam(d_gower, diss = TRUE, k = k)
+  pam_fit$silinfo$avg.width
+})
+
+df_sil_gower <- data.frame(
+  k = 2:10,
+  Silueta_Media = round(sil_width, 4)
+)
+
+knitr::kable(
+  df_sil_gower,
+  row.names = FALSE,
+  caption = "Anchura media de silueta para k-medoides que  con distancia de Gower"
+)
+
+# Identificamos el k óptimo (máxima silueta media)
+k_optimo <- df_sil_gower$k[which.max(df_sil_gower$Silueta_Media)]
+
+# Gráfico del método de la silueta con distancia de Gower
+ggplot(df_sil_gower, aes(x = k, y = Silueta_Media)) +
+  geom_line(color = "steelblue", linewidth = 0.9) +
+  geom_point(color = "steelblue", size = 2.5) +
+  geom_vline(xintercept = k_optimo, linetype = "dashed", color = "steelblue") +
+  scale_x_continuous(breaks = 2:10) +
+  labs(
+    title = "Número óptimo de clústeres (k-medoides / Gower)",
+    x = "Número de clústeres (k)",
+    y = "Anchura media de silueta"
+  ) +
+  theme_minimal()
+```
+
+Viendo el gráfico que nos sale, parece que la mejor opción es con k=2,
+siendo la siguiente k=3. Aunque el ancho de la silueta en todo caso es
+inferior a 0,1 lo que nos puede estar indicando que un clustering de
+esta forma no va a ser muy eficiente, debido a que un valor tan bajo indica
+una cohesión interna de los grupos debil y una mala separación.
+
+```{r}
+#| label: Graficos k-medoides
+#| echo: false
+#| message: false
+#| warning: false
+# Ajustamos k-medoides para k = 2 y k = 3 (podéis ajustar k según el resultado de la silueta)
+set.seed(123)
+pam_k2 <- pam(d_gower, diss = TRUE, k = 2)
+
+set.seed(123)
+pam_k3 <- pam(d_gower, diss = TRUE, k = 3)
+
+# Tamaño de cada clúster e índices de las observaciones medoides
+pam_k2$clusinfo
+pam_k2$medoids
+
+# Gráfico de silueta para el modelo con k = 2
+sil_pam_k2 <- silhouette(pam_k2$clustering, d_gower)
+fviz_silhouette(sil_pam_k2)
+
+# Proyección 2D mediante MDS clásico sobre la distancia de Gower
+mds_pam <- as.data.frame(cmdscale(d_gower, k = 2))
+colnames(mds_pam) <- c("Dim1", "Dim2")
+mds_pam$Cluster <- factor(pam_k2$clustering)
+
+# Envolvente convexa por clúster (equivalente a ellipse.type = "convex")
+hull_pam <- mds_pam %>%
+  dplyr::group_by(Cluster) %>%
+  dplyr::slice(chull(Dim1, Dim2))
+
+ggplot(mds_pam, aes(x = Dim1, y = Dim2, color = Cluster, fill = Cluster)) +
+  geom_polygon(data = hull_pam, alpha = 0.15, linetype = "dashed") +
+  geom_point(alpha = 0.7, size = 2) +
+  labs(
+    title = "Clústeres con k-medoides  y distancia de Gower (k = 2)",
+    x = "Dimensión 1 (MDS)",
+    y = "Dimensión 2 (MDS)",
+    color = "Clúster",
+    fill = "Clúster"
+  ) +
+  theme_minimal()
+```
+
+El cluster con k=2, nos da una división más o menos equilibrada pero no
+nos sirve como único factor para ver si es un buen cluster, más teniendo
+en cuenta los valores que daba en el gráfico de la silueta.
+
+La distancia media entre todos los miembros del clúster y su medoide
+vale $0.2625$ (clúster 1) y $0.2560$ (clúster 2), que son valores más o
+menos moderados, pero si nos fijamos en la separación, la distancia
+mínima desde un punto de un clúster hasta el clúster más cercano es de
+0,08, que es bastante menor que la distancia interna, siendo otra señal
+de que no es un clúster muy útil.
+
+Otros datos a analizar del resultado son que la persona más distante a
+su medoide dentro del grupo está a $0.4970$ (clúster 1) y $0.5571$
+(clúster 2) y que la mayor distancia entre dos personas cualesquiera del
+mismo clúster vale $0.7007$ y $0.7613$, por lo que en ambos clusters hay
+casos bastante distantes entre sí.
+
+Finalmente tenemos que la media de la anchura de la silueta es menor a
+0,1 en ambos casos, siendo un valor cercano a 0 por lo que parece ser
+que no se ve de forma clara que el cluster separe bien en grupos. Esto
+lo podemos apreciar en el plot de la silueta, en el que los valores no
+superan el 0,25 y tenemos en ambos clusters casos de valores negativos
+indicando que tenemos casos en los que hay observaciones que pueden
+estar mal clasificadas.
+
+Luego en el gráfico de la representación del cluster, si que vemos
+solapamiento aunque es normal teniendo en cuenta que se están intentando
+representar los datos que tienen más de 20 variables con solo dos
+dimensiones.
+
+
+Veamos ahora los datos de las variables a ver si podemos dar una interpretación. 
+
+```{r}
+#| label: medias clusters
+#| echo: false
+#| message: false
+#| warning: false
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+vars_salud <- c("ansiedad", "depresion", "insomnio", "ocd")
+vars_freq  <- grep("^f_", names(datos_gower_cluster), value = TRUE)
+
+#Función auxiliar para calcular el perfil estandarizado y generar el gráfico
+crear_grafico_perfil <- function(data, vars, clusters, titulo) {
+  perfil <- data %>%
+    dplyr::select(dplyr::all_of(vars)) %>%
+    dplyr::mutate(dplyr::across(everything(), ~ as.numeric(scale(.x)))) %>%
+    dplyr::mutate(Cluster = factor(clusters)) %>%
+    tidyr::pivot_longer(
+      cols = -Cluster,
+      names_to = "Variable",
+      values_to = "Valor_Estandarizado"
+    ) %>%
+    dplyr::group_by(Cluster, Variable) %>%
+    dplyr::summarise(
+      Media = mean(Valor_Estandarizado, na.rm = TRUE),
+      .groups = "drop"
+    )
+
+  ggplot(perfil, aes(x = Variable, y = Media, fill = Cluster)) +
+    geom_col(position = "dodge", width = 0.7) +
+    geom_hline(yintercept = 0, linetype = "dashed", color = "gray40") +
+    coord_flip() +
+    labs(
+      title = titulo,
+      x = NULL,
+      y = "Media estandarizada (z-score)",
+      fill = "Clúster"
+    ) +
+    theme_minimal()
+}
+
+# 1. Gráfico de salud mental
+g_salud <- crear_grafico_perfil(
+  data = datos_gower_cluster,
+  vars = vars_salud,
+  clusters = pam_k2$clustering,
+  titulo = "Perfil estandarizado: salud mental"
+)
+
+# 2. Gráfico de frecuencias musicales
+g_freq <- crear_grafico_perfil(
+  data = datos_gower_cluster,
+  vars = vars_freq,
+  clusters = pam_k2$clustering,
+  titulo = "Perfil estandarizado: frecuencias musicales"
+)
+
+# Mostrar ambos gráficos
+g_salud
+g_freq
+```
+
+```{r}
+#| label: otras medias 
+#| echo: false
+#| message: false
+#| warning: false
+# Variables binarias de hábitos (0/1)
+vars_habitos <- c(
+  "trabajando", "instrumentista", "musico", "explorador", "extranjero"
+)
+
+perfil_habitos <- datos_gower_cluster %>%
+  dplyr::select(dplyr::any_of(vars_habitos)) %>%
+  dplyr::mutate(dplyr::across(everything(), ~ as.numeric(scale(.x)))) %>%
+  dplyr::mutate(Cluster = factor(pam_k2$clustering)) %>%
+  tidyr::pivot_longer(
+    cols = -Cluster,
+    names_to = "Variable",
+    values_to = "Valor_Estandarizado"
+  ) %>%
+  dplyr::group_by(Cluster, Variable) %>%
+  dplyr::summarise(
+    Media = mean(Valor_Estandarizado, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+ggplot(perfil_habitos, aes(x = Variable, y = Media, fill = Cluster)) +
+  geom_col(position = "dodge", width = 0.65) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray40") +
+  coord_flip() +
+  labs(
+    title = "Perfil estandarizado: hábitos binarios por clúster",
+    x = NULL,
+    y = "Media estandarizada (z-score)",
+    fill = "Clúster"
+  ) +
+  theme_minimal()
+```
+Por intentar dar una interpretación al cluster tenemos lo siguiente:
+Cluster 1: Grupo de personas con menor media en problemas de salud mental, teniendo
+habitos musicales algo menores (instrumentista, músico, extranjero) y con más 
+afinidad a géneros urbanos (hip hop y rap). 
+
+Cluster 2: Grupo de personas con puntuaciones promedio más altas en  los indicadores 
+de salud mental, mayor incidencia de hábitos musicales (instrumentista, músico,
+extranjero) y mayor afinidad por géneros metal, rock, clásica y VGM. 
+
+Viendo los resultados de las medias estandarizadas de los clusters no nos parece 
+que haya una división tan marcada teniendo en cuenta lo visto con anterioridad
+de las distancias, concluimos así por ahora que k-medoides no nos da una buena 
+estructura de cluster.
+
+
+
+```{r,include=FALSE}
+set.seed(123)
+pam_k3 <- pam(d_gower, diss = TRUE, k = 3)
+# Tamaño de cada clúster e índices de los medoides para k = 3
+pam_k3$clusinfo
+pam_k3$medoids
+
+# Gráfico de silueta para k = 3
+sil_pam_k3 <- silhouette(pam_k3$clustering, d_gower)
+fviz_silhouette(sil_pam_k3)
+
+# Proyección 2D mediante MDS para k = 3 (reutilizando las coordenadas ya calculadas)
+mds_pam_k3 <- mds_pam %>%
+  dplyr::mutate(Cluster = factor(pam_k3$clustering))
+
+hull_pam_k3 <- mds_pam_k3 %>%
+  dplyr::group_by(Cluster) %>%
+  dplyr::slice(chull(Dim1, Dim2))
+
+ggplot(mds_pam_k3, aes(x = Dim1, y = Dim2, color = Cluster, fill = Cluster)) +
+  geom_polygon(data = hull_pam_k3, alpha = 0.15, linetype = "dashed") +
+  geom_point(alpha = 0.7, size = 2) +
+  labs(
+    title = "Clústeres con k-medoides (PAM) y distancia de Gower (k = 3)",
+    x = "Dimensión 1 (MDS)",
+    y = "Dimensión 2 (MDS)",
+    color = "Clúster",
+    fill = "Clúster"
+  ) +
+  theme_minimal()
+```
+
+## Clustering Jerárquico
+
+Como por ahora no hemos conseguido una buena división siguiendo un
+Clustering no jerárquico vamos a probar con clustering jerárquico esta
+vez. Estas técnicas generan una clasificación iterativa de clústeres anidados
+mediante la unión o la separación de clústeres creados en etapas anteriores.
+
+```{r,include=FALSE}
+#quitamos la variable respuesta 
+head(datos_train_imp)
+datos_aglomerativo <- datos_train_imp  %>% dplyr::select(-efectos)
+datos_aglomerativo <- datos_aglomerativo  %>%dplyr::select(-plataforma)
+ datos_aglomerativo  <- datos_aglomerativo %>%
+  mutate(across(
+    starts_with("f_"),
+    ~ case_when(
+      tolower(as.character(.x)) == "never" ~ 0,
+      tolower(as.character(.x)) == "rarely" ~ 1,
+      tolower(as.character(.x)) == "sometimes" ~ 3,
+      tolower(as.character(.x)) == "very frequently" ~ 5,
+      TRUE ~ NA_real_
+    )
+  ))
+ datos_aglomerativo <- datos_aglomerativo %>%
+  # 1. Convertir factores binarios ("Yes"/"No") a numérico (1/0)
+  mutate(across(
+    c(trabajando, instrumentista, musico, explorador, extranjero),
+    ~ ifelse(as.character(.x) == "Yes", 1, 0)
+  )) 
+ head(datos_aglomerativo)
+```
+
+###Aglomerativo
+
+Empezamos con la estrategia aglomerativa, para la cual usando todavía la distancia
+de gower, comprobaremos los coeficientes aglomerativos que nos salen para diversos
+métodos de agrupamiento. 
+
+```{r}
+#| label: coeficientes aglomerativos
+#| echo: false
+#| message: false
+#| warning: false
+library(stats)
+library(cluster)
+d_gower <- daisy(
+  datos_aglomerativo ,
+  metric = "gower"
+)
+# Métodos evaluados
+m <- c( "average", "single", "complete", "ward")
+names(m) <- c( "average", "single", "complete", "ward")
+
+# Función para calcular el coeficiente de agrupamiento
+ac <- function(x) {
+  agnes(d_gower, diss = TRUE, method = x)$ac
+}
+
+map_dbl(m, ac)
+```
+Viendo los coeficientes aglomerativos que nos salen para los distintos métodos, los
+dos más próximos a 1 y que por tanto sugieren las estructuras de
+agrupamiento más fuertes, son el método ward seguido del método complete.
+
+Probaremos por tanto con el método ward.
+
+```{r}
+#| label: dendrograma agnes
+#| echo: false
+#| message: false
+#| warning: false
+hc1 <- agnes(d_gower, diss = TRUE, method = "ward" )
+pltree(hc1, cex = 0.6, hang = -1, main = "Dendrograma de AGNES") 
+```
+```{r, include=FALSE}
+# Probamos los cortes candidatos en hc1 y vemos el tamaño de cada grupo
+for (k in c(2, 3, 4)) {
+  cat("\n--- k =", k, "---\n")
+  print(table(cutree(as.hclust(hc1), k = k)))
+}
+```
+
+Viendo el dendrograma que nos sale, vamos a probar primero con un corte
+en altura 2 de forma que nos queden dos grupos siguiendo este tipo de
+agrupación, otro posible corte es un poco más abajo entre el 1,6 y 1,7
+con un corte que nos dejaría 3 grupos.
+
+```{r}
+#| label: plots agnes
+#| echo: false
+#| message: false
+#| warning: false
+library(cluster)
+library(factoextra)
+
+# Convertimos hc1 a hclust para cortar con cutree()
+hc1_dend <- as.hclust(hc1)
+
+# 1. Asignación a clústeres para k = 2 y k = 3
+grupos_k2 <- cutree(hc1_dend, k = 2)
+grupos_k3 <- cutree(hc1_dend, k = 3)
+
+# 2. Calculamos los objetos de silueta sobre la matriz de disimilitudes
+sil_k2 <- silhouette(grupos_k2, d_gower)
+sil_k3 <- silhouette(grupos_k3, d_gower)
+
+# 3. Comparamos la anchura media de silueta global
+cat("Silueta media k = 2:", round(mean(sil_k2[, 3]), 4), "\n")
+cat("Silueta media k = 3:", round(mean(sil_k3[, 3]), 4), "\n")
+
+# 4. Gráficos de silueta para cada candidato
+fviz_silhouette(sil_k2) +
+  labs(title = "Silueta Jerárquico (Ward, k = 2)")
+
+fviz_silhouette(sil_k3) +
+  labs(title = "Silueta Jerárquico (Ward, k = 3)")
+```
+
+Al igual que nos ha pasado con los k-medoides, nos salen unas anchuras
+medias por debajo de 0,1 lo que indica que los bloques no están muy
+separados entre si y viene siendo una partición débil. En los gráficos
+podemos ver como tanto para K=2 como k=3, la anchura de las
+observaciones es baja, teniendo bastantes observaciones con valores
+negativos.
+
+Vamos a quedarnos así con el cluster (k=2) que parece tener más separación y que al coincidir
+con el número de clusters de la mejor opción analizada de los k-medoides, podremos
+compararlos más adelante y vamos a ver si podemos obtener una interpretación clara de este.
+
+```{r}
+#| label: mds agnes
+#| echo: false
+#| message: false
+#| warning: false
+library(factoextra)
+
+# 1. Reducimos la matriz de distancias de Gower (d_gower) a 2 dimensiones (MDS)
+coords_mds <- as.data.frame(cmdscale(d_gower, k = 2))
+colnames(coords_mds) <- c("Dim1", "Dim2")
+
+# 2. Dibujamos el Cluster plot con envolventes convexas
+fviz_cluster(
+  list(data = coords_mds, cluster = grupos_k2),
+  geom = "point",
+  ellipse.type = "convex",
+  show.clust.cent = TRUE,
+  main = "Cluster plot - Jerárquico (Ward + Gower, k = 2)",
+  ggtheme = theme_grey()
+)
+```
+
+```{r}
+#| label: medias agnes
+#| echo: false
+#| message: false
+#| warning: false
+library(dplyr)
+library(tidyr)
+library(knitr)
+perfil_df <- datos_aglomerativo %>%
+  mutate(cluster = factor(grupos_k2))
+# 1. Calculamos solo el tamaño (n) y las medias de cada variable por clúster
+resumen_compacto <- perfil_df %>%
+  group_by(cluster) %>%
+  summarise(
+    n = n(),
+    across(where(is.numeric) & !c(n), ~ round(mean(.x, na.rm = TRUE), 2)),
+    .groups = "drop"
+  ) %>%
+  # 2. Transponemos: variables en filas, clústeres en columnas
+  pivot_longer(
+    cols = -cluster,
+    names_to = "Variable",
+    values_to = "Media"
+  ) %>%
+  pivot_wider(
+    names_from = cluster,
+    values_from = Media,
+    names_prefix = "Cluster_"
+  ) %>%
+  # 3. Añadimos la diferencia (Cluster 1 - Cluster 2) para detectar rápido qué distingue a cada grupo
+  mutate(Diferencia = round(Cluster_1 - Cluster_2, 2))
+
+kable(
+  resumen_compacto,
+  col.names = c("Variable", "Clúster 1 (Media)", "Clúster 2 (Media)", "Diferencia (C1 - C2)"),
+  caption = "Comparación de medias por clúster (Ward + Gower, k = 2)"
+)
+```
+En el primer gráfico vemos que hay solapamiento, pero al igual que nos pasaba antes
+en los k-medoides, pues seguramente sea dado a tener que reducirlo a dos dimensiones.
+
+Por dar una interpretación del cluster que nos sale
+
+El clúster 1, podríamos decir que es un grupo algo más joven con mayor
+número de horas diarias de música Destaca claramente por encima del
+Clúster 2 en géneros como R&B (f_ryb: $2.66$ vs. $0.67$), Hip
+Hop ($2.77$ vs. $0.90$), Rap ($2.72$ vs. $0.88$), Pop
+($3.83$ vs. $2.17$), Lo-fi ($2.03$ vs. $0.66$) y K-pop
+($1.51$ vs. $0.27$).
+
+Mientras que el Clúster 2 es algo más mayor con su rasgo diferencial más
+claro en frecuencias es el Metal (f_metal: $2.56$ vs. $1.44$), con ligeras 
+ventajas también en Rock (f_rock: $3.36$ vs.$3.07$) y Clásica (f_clasica:
+$2.13$ vs. $1.87$).
+
+Las diferencias entre estos clusters en salud mental es poco
+significativa, al igual que con los hábitos.
+
+En esta partición aunque si se mantienen más o menos las frecuencias respecto a 
+la partición hecho en k-medoides, si que vemos que ya no hay un grupo con menos 
+puntuación de gravedad de salud mental y los habitos musicales varian también 
+pasando ahora el primer cluster a ser un grupo con más musicos y oyentes de música
+extranjera. 
+
+```{r,include=FALSE}
+
+#los chocamos? 
+library(dplyr)
+library(knitr)
+
+# Tabla de contingencia entre el clúster (k = 2) y la variable respuesta 'efectos'
+tabla_efectos <- table(
+  Cluster = grupos_k2,
+  Efectos = datos_train_imp$efectos
+)
+
+# Porcentajes por fila (dentro de cada clúster)
+prop_efectos <- round(prop.table(tabla_efectos, margin = 1) * 100, 1)
+
+kable(tabla_efectos, caption = "Frecuencias absolutas de efectos por clúster (Ward + Gower, k = 2)")
+kable(prop_efectos, caption = "Distribución porcentual de efectos dentro de cada clúster (%)")
+```
+
+```{r,include=FALSE}
+
+# Clustering jerárquico usando enlace completo
+hc3 <- hclust(d_gower, method = "complete" )
+
+# Dendrograma
+plot(hc3, cex = 0.6, hang = -1)
+```
+
+### Divisivo
+Vamos ahora a probar si siguiendo la estrategia de la división obtenemos un conjunto
+de clústers más claro.
+
+```{r}
+#| label: dendrograma divisivo
+#| echo: false
+#| message: false
+#| warning: false
+# Clustering jerárquico divisivo
+hc4 <- diana(d_gower, diss = TRUE)
+
+# Coeficiente divisivo (mide la estructura de agrupamiento encontrada, entre 0 y 1)
+cat("Coeficiente divisivo (DC):", round(hc4$dc, 4), "\n")
+
+# 2. Dendrograma divisivo (sin etiquetas inferiores para evitar solapamiento)
+pltree(
+  hc4,
+  labels = FALSE,
+  hang = -1,
+  main = "Dendrograma Jerárquico Divisivo (DIANA + Gower)",
+  xlab = "",
+  sub = ""
+)
+```
+Con el dendrograma podemos ver que parece ser que una agrupación en dos clusters
+si que tiene buena pinta, sino otros posibles cortes serian algo más abajo para 
+3 o incluso 4 grupos. 
+
+Aun así hacemos el gráfico de la silueta para poder ver que cluster sale más recomendado.
+
+```{r}
+#| label: silueta divisivo
+#| echo: false
+#| message: false
+#| warning: false
+
+library(cluster)
+library(factoextra)
+
+# Función auxiliar para cortar hc4 en k clústeres dentro de fviz_nbclust()
+cortar_hc4 <- function(x, k) {
+  list(cluster = cutree(as.hclust(hc4), k = k))
+}
+
+fviz_nbclust(
+  x = as.matrix(d_gower),
+  FUNcluster = cortar_hc4,
+  method = "silhouette",
+  diss = d_gower,
+  k.max = 10
+) +
+  labs(
+    title = "Número óptimo de clústeres - Divisivo hc4 (DIANA + Gower)",
+    subtitle = "Anchura media de silueta según k"
+  )
+```
+Vemos que el más óptimo parece ser de nuevo k=2, lo que nos permitiría compararlo 
+al final con los 2 anteriores para ver cuanto cambian los clusters según el método.
+Algo positivo es que esta vez la anchura supera el valor de 0,1 lo cual es un primer
+buen indicador de que esa división estará algo más separada que las anteriores.
+
+Damos un primer vistazo aun así a las divisiones en 2 y en 3. 
+
+```{r}
+#| label: plots divisivo
+#| echo: false
+#| message: false
+#| warning: false
+library(cluster)
+library(factoextra)
+
+hc4_dend <- as.hclust(hc4)
+
+hc4_k2 <- cutree(hc4_dend, k = 2)
+hc4_k3 <- cutree(hc4_dend, k = 3)
+
+sil_hc4_k2 <- silhouette(hc4_k2, d_gower)
+sil_hc4_k3 <- silhouette(hc4_k3, d_gower)
+
+cat("Silueta media hc4 (k = 2):", round(mean(sil_hc4_k2[, 3]), 4), "\n")
+cat("Silueta media hc4 (k = 3):", round(mean(sil_hc4_k3[, 3]), 4), "\n")
+
+fviz_silhouette(sil_hc4_k2) +
+  labs(title = "Silueta Jerárquico Divisivo hc4 (DIANA + Gower, k = 2)")
+
+fviz_silhouette(sil_hc4_k3) +
+  labs(title = "Silueta Jerárquico Divisivo hc4 (DIANA + Gower, k = 3)")
+
+coords_mds <- as.data.frame(cmdscale(d_gower, k = 2))
+colnames(coords_mds) <- c("Dim1", "Dim2")
+
+fviz_cluster(
+  list(data = coords_mds, cluster = hc4_k2),
+  geom = "point",
+  ellipse.type = "convex",
+  show.clust.cent = TRUE,
+  main = "Cluster plot - Divisivo hc4 (DIANA + Gower, k = 2)",
+  ggtheme = theme_grey()
+)
+
+fviz_cluster(
+  list(data = coords_mds, cluster = hc4_k3),
+  geom = "point",
+  ellipse.type = "convex",
+  show.clust.cent = TRUE,
+  main = "Cluster plot - Divisivo hc4 (DIANA + Gower, k = 3)",
+  ggtheme = theme_grey()
+)
+
+#mds_res <- cmdscale(d_gower, k = 2, eig = TRUE)
+#coords_mds <- as.data.frame(mds_res$points)
+#colnames(coords_mds) <- c("Dim1", "Dim2")
+
+#eig_pos <- pmax(mds_res$eig, 0)
+#var_exp <- round(eig_pos[1:2] / sum(eig_pos) * 100, 1)
+
+#fviz_cluster(
+  #list(data = coords_mds, cluster = hc4_k2),
+ # geom = "point",
+ # ellipse.type = "convex",
+ # show.clust.cent = TRUE,
+  #main = "Cluster plot - Divisivo hc4 (DIANA + Gower, k = 2)",
+ # xlab = paste0("Dim1 (", var_exp[1], "%)"),
+  #ylab = paste0("Dim2 (", var_exp[2], "%)"),
+  #ggtheme = theme_grey()
+#)
+```
+
+- Anchura media de silueta: la partición con $k = 2$ alcanza la
+  mayor anchura media de silueta ($0.1264$), superando a $k = 3$
+  ($0.0946$) y mejorando los valores obtenidos previamente con Ward-Aglomerativo
+  ($0.0936$) y k-medoides ($\approx 0.0836$).
+
+- Equilibrio y cohesión en $k = 2$: se obtienen dos grupos con
+  tamaños razonables ($159$ observaciones en el Clúster 1 y
+  $223$ en el Clúster 2) y siluetas medias similares y
+  positivas ($0.12$ y $0.13$, respectivamente), sin apenas observaciones
+  con valores negativos en la frontera.
+
+- Comportamiento en $k = 3$: dividir el segundo grupo en dos
+  subconjuntos ($85$ y $138$ observaciones, manteniendo el primero en
+  $159$) reduce la silueta media global a $0.0946$, rebaja la silueta
+  del Clúster 1 a $0.08$ con presencia de barras negativas y muestra un
+  solapamiento notable entre los polígonos de los grupos 2 y 3 en el
+  cluster plot sobre MDS. 
+
+- Representación visual: en $k = 2$ vemos que a pesar de estar representado en dos
+  dimensiones solo, no parecen solaparse apenas a diferencia de cuando hicimos 
+  aglomerativo y k-medoides. Por otro lado en $k=3$, podemos notar esa división del 
+  segundo grupo en los grupos nuevos viendo como el gráfico en dos dimensiones se 
+  divide el segundo grupo en los dos nuevos. Aun así esa nueva división si que se 
+  ve que tiene un mayor solapamiento que con $K=2$.
+
+Por tanto, como tiene menos ancho de silueta, algo de solapamiento y al haber tomado 
+$K=2$ en los otros clusters (Por lo que nos será más interesante comparar las 
+diferencias entre estos), se descarta $k = 3$ y se selecciona $k = 2$ como
+partición de referencia.
+
+```{r}
+#| label: medias divisivo
+#| echo: false
+#| message: false
+#| warning: false
+library(dplyr)
+library(tidyr)
+library(knitr)
+
+# 1. Asignamos los clústeres de hc4 (k = 2) a la tabla de perfiles
+perfil_hc4 <- datos_aglomerativo %>%
+  mutate(cluster = factor(hc4_k2))
+
+# 2. Calculamos tamaño (n) y medias numéricas por clúster, transponemos y añadimos diferencia
+resumen_hc4_compacto <- perfil_hc4 %>%
+  group_by(cluster) %>%
+  summarise(
+    n = n(),
+    across(where(is.numeric) & !c(n), ~ round(mean(.x, na.rm = TRUE), 2)),
+    .groups = "drop"
+  ) %>%
+  pivot_longer(
+    cols = -cluster,
+    names_to = "Variable",
+    values_to = "Media"
+  ) %>%
+  pivot_wider(
+    names_from = cluster,
+    values_from = Media,
+    names_prefix = "Cluster_"
+  ) %>%
+  mutate(Diferencia = round(Cluster_1 - Cluster_2, 2))
+
+kable(
+  resumen_hc4_compacto,
+  col.names = c("Variable", "Clúster 1 (Media)", "Clúster 2 (Media)", "Diferencia (C1 - C2)"),
+  caption = "Comparación de medias por clúster (hc4: DIANA + Gower, k = 2)"
+)
+```
+Interpretación de los dos clusters:
+el **Clúster1** vuelve a ser un grupo más joven ($21.79$
+frente a $25.19$ años) y con mayor tiempo diario de escucha ($4.32$
+frente a $3.26$ horas). A nivel de géneros, este grupo destaca claramente por 
+encima del Clúster 2 en R&B ($3.29$ vs. $0.94$), Hip Hop ($3.33$ vs. $1.17$), 
+Rap ($3.26$ vs.$1.16$), Lo-fi ($2.47$ vs. $0.84$), K-pop ($1.89$ vs. $0.44$)
+y Pop($4.01$ vs. $2.63$). Coincidiendo en géneros urbanos como en casos anteriores.
+
+Por su parte, el **Clúster 2** presenta un grupo mayor de edad
+media  y frecuencias superiores en Metal ($2.29$ vs.
+$1.25$) y Rock ($3.46$ vs. $2.79$). En las variables de salud mental, el
+Clúster 2 registra medias algo más bajas en `ansiedad` ($6.24$ vs.
+$5.57$), `depresion` ($5.11$ vs. $4.64$), `ocd` ($2.96$ vs. $2.61$) e
+`insomnio` ($3.68$ vs. $3.38$), aunque las diferencias son moderadas.
+
+En conjunto, aunque el clustering divisivo en $k = 2$ mejora la
+silueta media ($0.1264$) y el equilibrio de los grupos respecto a las
+particiones anteriores, el valor de silueta sigue siendo bajo y los
+perfiles no reflejan clústeres muy compactos pues tenemos varias diferencias
+bastante moderadas entre varias variables.
+
+Vamos a comparar ahora los 3 clusters a ver si varían mucho entre ellos
+o mantienen algo de consistencia entre ellos.
+
+
+## Comparación de resultados clusters
+
+Partición con k-medoides Partición con jerárquico aglomerativo ward
+Partición con divisivo
+
+```{r,include=FALSE}
+pam_k2$clustering
+grupos_k2
+hc4_k2
+
+```
+
+```{r,include=FALSE}
+print('Comparación clusters con jerárquico aglomerativo y divisivo')
+table(grupos_k2,hc4_k2)
+print('Comparación clusters con jerárquico aglomerativo y k-medoides')
+table(grupos_k2,pam_k2$clustering)
+table(hc4_k2,pam_k2$clustering)
+
+
+table(hc4_k3,hc4_k2)
+table(hc4_k3,grupos_k2)
+table(hc4_k3,pam_k2$clustering)
+```
+```{r}
+#| label: comparacion-clusters
+#| echo: false
+#| message: false
+#| warning: false
+library(dplyr)
+library(knitr)
+
+comparar_clusters <- function(c1, c2, nombre1, nombre2, titulo) {
+  tab <- table(c1, c2)
+  dimnames(tab) <- list(
+    paste0(nombre1, " ", rownames(tab)),
+    paste0(nombre2, " ", colnames(tab))
+  )
+  tab <- addmargins(tab) # Añade totales por fila y columna
+  kable(tab, caption = titulo)
+}
+
+comparar_clusters(grupos_k2, hc4_k2, "Aglom.", "DIANA", "Aglomerativo vs. DIANA (k = 2)")
+comparar_clusters(grupos_k2, pam_k2$clustering, "Aglom.", "PAM", "Aglomerativo vs. PAM (k = 2)")
+comparar_clusters(hc4_k2, pam_k2$clustering, "DIANA", "PAM", "DIANA vs. PAM (k = 2)")
+
+
+```
+Vemos que en las diagonales tenemos bastante descuadre entre los grupos en al menos
+uno de los dos grupos, por lo que parece que los clusters cambian bastante en función de 
+la técnica usada, por lo que nuestros datos no parecen tener una buena estructura 
+cluster con k=2 por lo menos.
+```{r,include=FALSE}
+comparar_clusters(hc4_k3, hc4_k2, "DIANA k=3", "DIANA k=2", "DIANA (k = 3) vs. DIANA (k = 2)")
+comparar_clusters(hc4_k3, grupos_k2, "DIANA k=3", "Aglom. k=2", "DIANA (k = 3) vs. Aglomerativo (k = 2)")
+comparar_clusters(hc4_k3, pam_k2$clustering, "DIANA k=3", "PAM k=2", "DIANA (k = 3) vs. PAM (k = 2)")
+```
+
+
+## Conclusión general del análisis de clustering
+
+A lo largo de la exploración no supervisada se han evaluado distintas
+aproximaciones sobre el conjunto de datos mixtos, incluyendo métodos
+particionales y jerárquicos, tanto aglomerativos como divisivos. 
+
+Aunque el enfoque divisivo con $k = 2$ ofrece la partición
+con mayor silueta media de las analizadas, el valor global sigue siendo
+bajo, las observaciones mantienen una continuidad espacial (sin haber una separación
+muy clara) en la proyección MDS.Además de tener en las variables de salud mental,
+que son de las más relevantes dado que nuestro estudio trata de ver si mejoran o 
+empeoran con las frecuencias, diferencias bastante moderadas entre los grupos vistos.
+
+Tras este análisis concluimos que los datos no parecen tener una
+estructura cluster clara. En trabajos futuros podríamos seguir trabajando con 
+nuevas distancias distinta a la de gower o la euclidea (que fue probada pero no 
+añadida en la memoria finalmente) o ver en detalle que pasa si aumentamos más
+las divisiones. 
+
+Aun así continuamos por ahora sin una estructura cluster por tiempo y por no 
+forzar los datos, como diría Ronal Coase, pues ""si torturas los datos por 
+suficiente tiempo, confesarán lo que sea". 
+
+# Aprendizaje Supervisado
+
+Continuamos ahora con nuestro objetivo de construir un modelo de
+clasificación capaz de predecir la variable objetivo `efectos` con
+categorías `Improve`, `No effect` y `Worsen`. Como se trata de una
+variable respuesta categórica con tres categorías, nos encontramos ante
+un problema de clasificación multiclase.
+
+Para controlar el equilibrio entre sesgo y varianza y evitar el
+sobreajuste, utilizaremos el conjunto `train` para ajustar los modelos y
+la búsqueda de hiperparámetros, el conjunto de prueba `test` para
+comparar los distintos algoritmos entre sí y reservaremos intacto el
+conjunto de `validacion` para evaluar únicamente el modelo final
+elegido.
+
+Para evitar el sobreajuste y garantizar una comparación justa entre
+algortimos, todos los modelos se ajustan sobre la partición de
+entrenamiento mediante validación cruzada de 5 folds y búsqueda en
+cuadrícula de hiperparámetros.
+
+```{r}
+#| label: prep-supervisado
+#| echo: false
+#| message: false
+#| warning: false
+
+library(tidyverse)
+library(caret)
+library(mice)
+
+# 1. Preparamos train_sup (a partir de datos_train_imp)
+train_sup <- datos_train_imp %>%
+  dplyr::filter(!is.na(efectos), as.character(efectos) != "", as.character(efectos) != "NA") %>%
+  dplyr::mutate(efectos = factor(make.names(as.character(efectos))))
+
+# 2. Función segura para preparar test y validación exactamente igual
+preparar_particion <- function(df, niveles_target) {
+  df_limpio <- df %>%
+    dplyr::select(-dplyr::any_of(c("fecha", "permisos", "bpm"))) %>%
+    dplyr::filter(!is.na(efectos), as.character(efectos) != "", as.character(efectos) != "NA")
+  
+  predictores <- df_limpio %>% dplyr::select(-efectos)
+  if (any(is.na(predictores))) {
+    imp <- mice::mice(predictores, m = 1, method = "cart", seed = 123, printFlag = FALSE)
+    predictores <- mice::complete(imp)
+  }
+  
+  dplyr::bind_cols(
+    predictores,
+    efectos = factor(make.names(as.character(df_limpio$efectos)), levels = niveles_target)
+  )
+}
+
+test_sup <- preparar_particion(datos_test, levels(train_sup$efectos))
+val_sup  <- preparar_particion(datos_val, levels(train_sup$efectos))
+
+# Comprobamos proporciones en las tres particiones
+round(prop.table(table(train_sup$efectos)) * 100, 1)
+round(prop.table(table(test_sup$efectos)) * 100, 1)
+round(prop.table(table(val_sup$efectos)) * 100, 1)
+```
+
+Al comprobar las proporciones de la variable objetivo `efectos` en las
+tres particiones, vemos que los tres conjuntos mantiene prácticamente la
+misma distribución (en torno al $75\%$ de `Improve`, $23\%$ de
+`No effect` y $2\%$ de `Worsen`) garantizanos que las particiones son
+representativas y comparables entre sí. Sin embargo, vemos un fuerte
+desequilibrio interno entre clases, siendo `Improve`la categoría
+dominante.
+
+Para evaluar y comparar los modelos no nos basta con analizar la
+exactitud global (Accuracy), ya que por el desequilibrio de la variable
+objetivo se obtendría un $75\%$ de acierto ignorando las clases
+minoritarias. Por eso complementamos la exactitud y la tasa de error con
+la matriz de confusión y las métricas desglosadas por clase:
+sensibilidad (capacidad de detectar los casos reales de cada categoría),
+precisión (fiabilidad de cada predicción) y F1-score (media armónica de
+ambas), para así comprobar si los algoritmos discriminan realmente las
+categorías minoritarias.
+
+## Modelo lineal: Análisis Discriminante Lineal (LDA)
+
+Para establecer un punto de partida antes de probar algoritmos
+complejos, ajustamos un Análisis Discriminante Lineal (LDA) como modelo
+lineal de referencia mediante validación cruzada de $5$ folds sobre el
+conjunto de entrenamiento y evaluamos en el conjunto de prueba.
+
+Para evaluar la bondad de ajuste partiremos de la matriz de confusión,
+que enfrenta las categorías predichas por el modelo frente a los valores
+reales observados de la variable objetivo. En nuestro caso multiclase
+esta matriz es de $3 \times 3$.
+
+A partir de la matriz de confusión calcularemos la exactitud, el error
+global y las métricas sensibilidad, especificidad, precisión y F1-score.
+
+Es imprescindible el uso de estas medidas por el desequilibrio de clases
+en nuestros datos, nos permitirán verificar si un modelo es capaz de
+identificar las categorías minoritarias (`worsen` y `no effect`) o si
+maximiza la exactitud prediciendo de forma sistemática la clase
+mayoritaria (`improve`).
+
+```{r}
+#| label: lda-train-cv
+#| echo: false
+#| message: false
+#| warning: false
+
+library(caret)
+library(MASS)
+library(knitr)
+
+set.seed(123)
+ctrl <- trainControl(method = "cv", number = 5)
+mod_lda <- train(efectos ~ ., data = train_sup, method = "lda", trControl = ctrl)
+
+# Resumen global (media y desviación típica) de la validación cruzada 5-Fold en train_sup
+resumen_folds <- data.frame(
+  Particion = "Train (5-Folds CV)",
+  Exactitud_Media = round(mean(mod_lda$resample$Accuracy), 4),
+  Exactitud_DT = round(sd(mod_lda$resample$Accuracy), 4),
+  Error_Medio = round(1 - mean(mod_lda$resample$Accuracy), 4),
+  Error_DT = round(sd(1 - mod_lda$resample$Accuracy), 4)
+)
+
+kable(resumen_folds, caption = "Rendimiento medio en entrenamiento mediante 5-Fold CV (LDA)")
+```
+
+Al evaluar el modelo LDA mediante validación cruzada de cinco
+particiones dentro del conjunto entrenamiento obtenemos una exactitud
+media del $65.15\%$ que se sitúa por debajo del $75\%$ que supondría
+clasificar todas las observaciones en el clase mayoritaria `Improve`.
+
+```{r}
+#| label: lda-test-evaluacion
+#| echo: false
+#| message: false
+#| warning: false
+
+# 3. Evaluación sobre el conjunto de prueba (test_sup)
+pred_lda <- predict(mod_lda, newdata = test_sup)
+cm_lda <- confusionMatrix(pred_lda, test_sup$efectos, mode = "everything")
+
+cm_lda$table
+
+kable(data.frame(
+  Exactitud = round(cm_lda$overall["Accuracy"], 4),
+  Error = round(1 - cm_lda$overall["Accuracy"], 4)
+), row.names = FALSE, caption = "Exactitud y error global en prueba (LDA)")
+
+metricas_lda <- round(cm_lda$byClass[, c("Sensitivity", "Specificity", "Pos Pred Value", "Neg Pred Value", "F1")], 4)
+colnames(metricas_lda) <- c("Sensibilidad", "Especificidad", "Precision", "NPV", "F1_score")
+kable(metricas_lda, caption = "Métricas de rendimiento por clase en prueba (LDA)")
+```
+
+Al evaluar el modelo base de Análisis Discriminante Lineal (LDA) sobre
+el conjunto de prueba vemos el impacto del desequilibrio de nuestras
+clases. El modelo alcanza una exactitud global del $64.85\%$ (un error
+del $35.15\%$), prácticamente idéntica al $65.15\%$ obtenido en
+validación cruzada. Esto nos confirma que no existe sobreajuste, pero
+demuestra que un modelo lineal es incapaz de capturar la complejidad
+real del problema.
+
+Al desglosar las métricas por categoría vemos que acierta en el
+$82.78\%$ de los casos reales de `Improve`, mientras que solo recupera
+un $12.44\%$ de los casos reales de `No effect` y obtiene una
+sensibilidad del $0\%$ en `Worsen`. Esto confirma que el LDA es
+insuficiente para separar las tres categorías de nuestro problema. Por
+esto probaremos algortimos más felxibles capaces de capturar relaciones
+no lineales.
+
+Descartamos entonces los clasificadores lineales (así como los modelos
+lineales generalizados y regresión logística). Pasamos a evaluar los
+principales algoritmos no lineales y de ensamblado: k-Vecinos más
+cercanos, Árboles de decisión, Bagging (Random Forest) y Boosting
+(Gradient Boosting).
+
+## Modelo 1: k-Vecinos más cercanos (k-NN)
+
+Comenzamos evaluando el algortimo de los k-Vecinos más cercanos (k-NN).
+Este método clasifica cada observación según la categoría mayoritaria de
+sus k vecinos más próximos. Aunque nuestro modelo tiene variables mixtas
+como anteriormente lo hemos codificado numéricamente podemos aplicar la
+distancia Euclídea. Para aplicarlo correctamente estandarizamos las
+variables evitando que escalas mayores dominen las distancias y
+realizamos una búsqueda en cuadrícula.
+
+Para fijar el valor del hiperparámetro k realizamos una búsqueda en
+cuadrícula evaliando valores impares entre 3 y 21.
+
+```{r}
+#| label: modelo-knn
+#| echo: false
+#| message: false
+#| warning: false
+
+library(caret)
+library(dplyr)
+library(knitr)
+
+# 1. Validación cruzada 5-fold y Grid Search para k-NN 
+ctrl <- trainControl(method = "cv", number = 5)
+
+set.seed(123)
+mod_knn <- train(
+  efectos ~ .,
+  data = train_sup,
+  method = "knn",
+  preProcess = c("center", "scale"),
+  tuneGrid = expand.grid(k = c(3, 5, 7, 9, 11, 15, 21)),
+  trControl = ctrl
+)
+
+# 2. Resultados del Grid Search en Entrenamiento
+tabla_grid_knn <- mod_knn$results %>%
+  transmute(
+    Vecinos_k = k,
+    Exactitud_CV = round(Accuracy, 4),
+    Error_CV = round(1 - Accuracy, 4),
+    Exactitud_DT = round(AccuracySD, 4)
+  )
+kable(tabla_grid_knn, caption = "Búsqueda de hiperparámetros para k-NN (5-Fold CV en Train)")
+
+# Gráfico de evolución de la exactitud según k
+plot(mod_knn, main = "Evolución de la exactitud en CV según el número de vecinos (k)")
+
+# 3. Evaluación sobre el conjunto de prueba (test_sup) con el k óptimo
+pred_knn <- predict(mod_knn, newdata = test_sup)
+cm_knn <- confusionMatrix(pred_knn, test_sup$efectos, mode = "everything")
+
+# Matriz de confusión 3x3
+cm_knn$table
+
+# Métricas por clase en Test
+metricas_knn <- round(cm_knn$byClass[, c("Sensitivity", "Specificity", "Pos Pred Value", "Neg Pred Value", "F1")], 4)
+colnames(metricas_knn) <- c("Sensibilidad", "Especificidad", "Precision", "NPV", "F1_score")
+kable(metricas_knn, caption = "Métricas por clase en prueba para k-NN (k óptimo)")
+```
+
+Los resultados de la búsqueda en cuadrícula sobre el conjunto de
+entrenamiento muestran cómo la exactitud media en validación cruzada
+aumenta a medida que crece el número de vecinos, pasando del $65.19\%$
+con $k=3$ hasta alzanzar su óptimo en $k=21$ con una exactitud media del
+$73.56\%$.
+
+Al evaluar este modeo sobre el conjunto de prueba se obtiene una
+exactitud global del $74.26\%$ (150 aciertos sobre 202 observaciones),
+un error del $25.74\%$, lo que mejora en casi 10 puntos porcentuales el
+resultado del clasificador lineal LDA, $64.85\%$ .
+
+Sin embargo, k-NN tiene limitaciones en datos desbalanceados, el
+algoritmo asigna casi todas las observaciones a la clase mayoritaria
+(sensibilidad de $0.9934$ y F-score de $0.8547$ ), pero no logra
+detectar ninguno de los casos reales de `No effect`ni de `Worsen`
+(sensibilidad del $0\%$ en ambas).
+
+## Modelo 2: Árbol de decisión
+
+En segundo lugar, evaluamos un Árbol de decisión. Como los árboles sin
+restricciones tienden a memorizar el entrenamiento y sufren sobreajuste
+aplicamos poda post-pruning regulada por el hiperparámetro $cp$ (que
+penaliza añadir nuevas ramas si no reducen el error), construyendo el
+árbol y recortando posteriormente las ramas que no mejoran el
+rendimiento. Para fijar su valor óptimo ejecutamos una búsqueda en
+cuadrícula probando distintos valores de cp mediante valiación cruzada
+de 5 folds.
+
+```{r}
+#| label: modelo-arbol
+#| echo: false
+#| message: false
+#| warning: false
+
+library(caret)
+library(rpart)
+library(dplyr)
+library(knitr)
+
+# 1. Validación cruzada 5-fold y Grid Search para Árbol de Decisión (poda post-pruning cp)
+ctrl <- trainControl(method = "cv", number = 5)
+
+set.seed(123)
+mod_arbol <- train(
+  efectos ~ .,
+  data = train_sup,
+  method = "rpart",
+  tuneGrid = expand.grid(cp = c(0.001, 0.005, 0.01, 0.02, 0.05)),
+  trControl = ctrl
+)
+
+# 2. Resultados del Grid Search en Entrenamiento
+tabla_grid_arbol <- mod_arbol$results %>%
+  transmute(
+    Complejidad_cp = cp,
+    Exactitud_CV = round(Accuracy, 4),
+    Error_CV = round(1 - Accuracy, 4),
+    Exactitud_DT = round(AccuracySD, 4)
+  )
+kable(tabla_grid_arbol, caption = "Búsqueda de hiperparámetros (poda post-pruning cp) para Árbol de Decisión (5-Fold CV)")
+
+# 3. Visualización de la estructura del árbol final podado
+if (nrow(mod_arbol$finalModel$frame) > 1) {
+  plot(mod_arbol$finalModel, uniform = TRUE, margin = 0.1, main = "Árbol de Decisión óptimo tras la poda")
+  text(mod_arbol$finalModel, use.n = TRUE, cex = 0.75)
+} else {
+  cat("Tras la poda óptima (cp =", mod_arbol$bestTune$cp, "), el árbol se reduce al nodo raíz (clase mayoritaria: Improve).\n")
+}
+
+# 4. Evaluación sobre el conjunto de prueba (test_sup)
+pred_arbol <- predict(mod_arbol, newdata = test_sup)
+cm_arbol <- confusionMatrix(pred_arbol, test_sup$efectos, mode = "everything")
+
+# Matriz de confusión 3x3
+cm_arbol$table
+
+# Métricas por clase en Test 
+metricas_arbol <- round(cm_arbol$byClass[, c("Sensitivity", "Specificity", "Pos Pred Value", "Neg Pred Value", "F1")], 4)
+colnames(metricas_arbol) <- c("Sensibilidad", "Especificidad", "Precision", "NPV", "F1_score")
+kable(metricas_arbol, caption = "Métricas por clase en prueba para Árbol de Decisión")
+```
+
+Los valores bajos de `cp` obtiene una exactitud inferior al $70\%$. Al
+aumentar la poda hasta $cp=0.05$ el árbol se simplifica al nodo raíz y
+alcanza su mejor rendimiento ( $74.09\%$ de exactitud). En el conjunto
+de prueba se consigue una de $74.75\%$ (151 aciertos de 202) pero
+clasifica todas las observaciones en la clase mayoritaria con un $0\%$
+de sensibilidad en las demás categorías. Esto confirma que un único
+árbol es insuficiente por el desequilibrio de clases, así que pasamos a
+métodos de ensamblado.
+
+## Modelo 3: Random Forest
+
+Al haber comprobado que un único árbol de decisión tiende a colapsar en
+la clase mayoritaria vamos con métodos de ensamblado mediante Random
+Forest, basado en la técnica bagging. Este método construye un conjunto
+de 500 árboles por defecto. En cada división de los árboles el algoritmo
+selecciona un número de variables candidatas regulado por el
+hiperparámetro mtry para evitar que los árboles utilicen siempre las
+mismas variables. Para encontrar el valor más adecuado de mtry
+realizamos una búsqueda en cuadrícula probando con los valores 2, 5, 10
+y 15 mediante validación cruzada de 5 folds en entrenamiento.
+
+```{r}
+#| label: modelo-rf
+#| echo: false
+#| message: false
+#| warning: false
+
+library(caret)
+library(randomForest)
+library(dplyr)
+library(knitr)
+
+# 1. Validación cruzada 5-fold y Grid Search para Random Forest (mtry)
+ctrl <- trainControl(method = "cv", number = 5)
+
+set.seed(123)
+mod_rf <- train(
+  efectos ~ .,
+  data = train_sup,
+  method = "rf",
+  tuneGrid = expand.grid(mtry = c(2, 5, 10, 15)),
+  importance = TRUE,
+  trControl = ctrl
+)
+
+# 2. Resultados del Grid Search en Entrenamiento (5-Fold CV)
+tabla_grid_rf <- mod_rf$results %>%
+  transmute(
+    Predictores_mtry = mtry,
+    Exactitud_CV = round(Accuracy, 4),
+    Error_CV = round(1 - Accuracy, 4),
+    Exactitud_DT = round(AccuracySD, 4)
+  )
+kable(tabla_grid_rf, caption = "Búsqueda de hiperparámetros (mtry) para Random Forest (5-Fold CV)")
+
+# Error Out-Of-Bag (OOB) del modelo final 
+cat("Error OOB estimado en entrenamiento:", round(mod_rf$finalModel$err.rate[nrow(mod_rf$finalModel$err.rate), "OOB"] * 100, 2), "%\n")
+
+# 3. Evaluación sobre el conjunto de prueba (test_sup)
+pred_rf <- predict(mod_rf, newdata = test_sup)
+cm_rf <- confusionMatrix(pred_rf, test_sup$efectos, mode = "everything")
+
+# Matriz de confusión 3x3
+cm_rf$table
+
+# Métricas por clase en Test
+metricas_rf <- round(cm_rf$byClass[, c("Sensitivity", "Specificity", "Pos Pred Value", "Neg Pred Value", "F1")], 4)
+colnames(metricas_rf) <- c("Sensibilidad", "Especificidad", "Precision", "NPV", "F1_score")
+kable(metricas_rf, caption = "Métricas por clase en prueba para Random Forest")
+```
+
+El modelo alcanza su mejor rendimiento con $mtry=2$ predictores
+candidatos por división con una exactitud del $74.09\%$. Este valor
+coincide practicamente con el error Out-Of-Bag (OOB) estimado del
+$25.92\%$, que evalúa cada observación utilizando únicamente los árboles
+del bosque que no la incluyeron en su muestreo bootstrap, lo que nos
+confirma la estabilidad del modelo sin sobreajuste.
+
+Al evaluarlo en el conjunto prueba se obtiene una exactitud global del
+$74.26\%$ (150 aciertos de 202 casos). Aunque sigue dominado por la
+clase mayoritaria (sensibilidad de $0.9868$ y F1-score de $0.8514$ ), es
+el primer modelo que logra identificar correctamente casos reales de
+`No effect` sin apenas perder aciertos en el grupo principal.
+
+## Modelo 4: Gradient Boosting
+
+Por último, evaluamos un método de ensamblado basado en boosting
+mediante el algoritmo Gradient Boosting. A diferencia de Random Forest
+construye árboles de forma secuencial dando más peso en cada paso a las
+observaciones mal clasificadas para corregir los errores anteriores y
+reducir el sesgo. Regulamos la complejidad del modelo mediate tres
+hiperparámetros: el número de árboles (entre 50 y 100), la profundidad
+máxima de cada árbol (entre 1 y 3) y la tasa de aprendizaje (0.05 y 0.1)
+que controla cuánto aporta cada nuebo árbol al conjunto.
+
+```{r}
+#| label: modelo-gbm
+#| echo: false
+#| message: false
+#| warning: false
+
+library(caret)
+library(gbm)
+library(dplyr)
+library(knitr)
+
+# 1. Validación cruzada 5-fold y Grid Search para Gradient Boosting
+ctrl <- trainControl(method = "cv", number = 5)
+
+grid_gbm <- expand.grid(
+  n.trees = c(50, 100),
+  interaction.depth = c(1, 3),
+  shrinkage = c(0.05, 0.1),
+  n.minobsinnode = 10
+)
+
+set.seed(123)
+mod_gbm <- train(
+  efectos ~ .,
+  data = train_sup,
+  method = "gbm",
+  tuneGrid = grid_gbm,
+  trControl = ctrl,
+  verbose = FALSE
+)
+
+# 2. Resultados del Grid Search en Entrenamiento (5-Fold CV)
+tabla_grid_gbm <- mod_gbm$results %>%
+  transmute(
+    Arboles = n.trees,
+    Profundidad = interaction.depth,
+    Learning_Rate = shrinkage,
+    Exactitud_CV = round(Accuracy, 4),
+    Error_CV = round(1 - Accuracy, 4),
+    Exactitud_DT = round(AccuracySD, 4)
+  ) %>%
+  arrange(desc(Exactitud_CV))
+kable(tabla_grid_gbm, caption = "Búsqueda de hiperparámetros para Gradient Boosting (5-Fold CV)")
+
+# 3. Evaluación sobre el conjunto de prueba (test_sup)
+pred_gbm <- predict(mod_gbm, newdata = test_sup)
+cm_gbm <- confusionMatrix(pred_gbm, test_sup$efectos, mode = "everything")
+
+# Matriz de confusión 3x3
+cm_gbm$table
+
+# Métricas por clase en Test (Tema 6)
+metricas_gbm <- round(cm_gbm$byClass[, c("Sensitivity", "Specificity", "Pos Pred Value", "Neg Pred Value", "F1")], 4)
+colnames(metricas_gbm) <- c("Sensibilidad", "Especificidad", "Precision", "NPV", "F1_score")
+kable(metricas_gbm, caption = "Métricas por clase en prueba para Gradient Boosting")
+```
+
+El modelo alcanza su mejor rendimiento con 100 árboles de profundidad 1
+con la exactitud media más alta de todos los algortimos evaluados
+$75.14\%$. En el conjunto de prueba se obtiene una exactitud global del
+$72.28\%$ (146 aciertos sobre 202, 143 de `Improve` y 3 de `No effect`).
+
+Aunque cede ligeramente en exactitud global al arriesgar más en
+categorías minoritarias, es el modelo que alcanza mayor capacidad de
+detección en `No effect` (sensibilidad de $0.0638$ y F1-score de
+$0,1017$), mientras que `Worse`sigue sin poder discriminarse por si
+escasa represnetación muestral ( $0\%$ de sensibilidad).
+
+## Comparación de modelos
+
+Una vez ajustados y evaluados todos los algortimos de clasificación
+sobre el conjunto de prueba, reunimos sus métricas principales en una
+tabla comparativa para seleccionar el modelo óptimo.
+
+Dado el fuerte desequilibrio entre las categorías de la variable
+objetivo, la elección no se basa únicamente en la exactitud global
+(accuracy), sino en el equilibrio entre la capacidad de generalizaicón
+observada en validación cruzada, la estabilidad en prueba y la capacidad
+real de discriminar las categorías minoritaruas mediante la sensibilidad
+y el F1-score.
+
+```{r}
+#| label: comparacion-modelos
+#| echo: false
+#| message: false
+#| warning: false
+
+library(dplyr)
+library(knitr)
+
+# Extraer métricas clave de cada modelo en CV y en Test (test_sup)
+resumen_modelos <- data.frame(
+  Modelo = c(
+    "1. k-NN (k = 21)",
+    "2. Árbol de Decisión (cp = 0.05)",
+    "3. Random Forest (mtry = 2)",
+    "4. Gradient Boosting (100 árb., prof. 1)"
+  ),
+  Exactitud_CV = c(
+    round(max(mod_knn$results$Accuracy), 4),
+    round(max(mod_arbol$results$Accuracy), 4),
+    round(max(mod_rf$results$Accuracy), 4),
+    round(max(mod_gbm$results$Accuracy), 4)
+  ),
+  Exactitud_Test = c(
+    round(cm_knn$overall["Accuracy"], 4),
+    round(cm_arbol$overall["Accuracy"], 4),
+    round(cm_rf$overall["Accuracy"], 4),
+    round(cm_gbm$overall["Accuracy"], 4)
+  ),
+  Sens_Improve = c(
+    round(cm_knn$byClass["Class: Improve", "Sensitivity"], 4),
+    round(cm_arbol$byClass["Class: Improve", "Sensitivity"], 4),
+    round(cm_rf$byClass["Class: Improve", "Sensitivity"], 4),
+    round(cm_gbm$byClass["Class: Improve", "Sensitivity"], 4)
+  ),
+  F1_Improve = c(
+    round(cm_knn$byClass["Class: Improve", "F1"], 4),
+    round(cm_arbol$byClass["Class: Improve", "F1"], 4),
+    round(cm_rf$byClass["Class: Improve", "F1"], 4),
+    round(cm_gbm$byClass["Class: Improve", "F1"], 4)
+  ),
+  Sens_NoEffect = c(
+    round(cm_knn$byClass["Class: No.effect", "Sensitivity"], 4),
+    round(cm_arbol$byClass["Class: No.effect", "Sensitivity"], 4),
+    round(cm_rf$byClass["Class: No.effect", "Sensitivity"], 4),
+    round(cm_gbm$byClass["Class: No.effect", "Sensitivity"], 4)
+  ),
+  F1_NoEffect = c(
+    round(cm_knn$byClass["Class: No.effect", "F1"], 4),
+    round(cm_arbol$byClass["Class: No.effect", "F1"], 4),
+    round(cm_rf$byClass["Class: No.effect", "F1"], 4),
+    round(cm_gbm$byClass["Class: No.effect", "F1"], 4)
+  )
+)
+
+kable(resumen_modelos, caption = "Comparativa global de rendimiento en Validación Cruzada (Train) y Prueba (Test)")
+```
+
+A partir de la tabla comparativa, descartamos el Árbol de decisión
+($cp=0.05$ ) y el k-NN ( $k=21$ ) porque, a pesar de tener una exactitud
+en prueba alta colapsan en la clase mayoritaria y obtienen una
+sensibilidad nula en las minoritarias.
+
+Entre los métodos de emsamblado seleccionamos Gradient Boosting (100
+árboles, profundidad 1) como modelo final. Obtiene el mejor rendimiento
+global en validación cruzada $75.14\%$ y alcanza la mayor sensibilidad,
+$0.0638$, y F1-score de $0,1017$ en la detección de la categoría
+minoritaria `No effect`, demostrando mayor capacidad para capturar
+patrones en datos desbalanceados.
+
+## Evaluación final
+
+Una vez seleccionado Gradient Boosting como el modelo óptimo a partir de
+la comparativa de entrenamiento y prueba, procedemos a evaluarlo sobre
+el conjunto de validación, partición que ha sido reservada desde el
+principio. Este paso se aplica exclusivamente al modelo ganador para
+simular su comportamiento real y verificar su capacidad de
+generalización frente a datos nuevos.
+
+```{r}
+#| label: validacion-final
+#| echo: false
+#| message: false
+#| warning: false
+
+library(caret)
+library(knitr)
+
+# Evaluación exclusiva del modelo seleccionado (Gradient Boosting) en Validación
+pred_val <- predict(mod_gbm, newdata = val_sup)
+cm_val <- confusionMatrix(pred_val, val_sup$efectos, mode = "everything")
+
+# 1. Exactitud y error global en Validación
+cat("Exactitud en Validación:", round(cm_val$overall["Accuracy"] * 100, 2), "%\n")
+cat("Error en Validación:", round((1 - cm_val$overall["Accuracy"]) * 100, 2), "%\n")
+
+# 2. Matriz de confusión 3x3 en Validación
+cm_val$table
+
+# 3. Métricas desglosadas por clase en Validación 
+metricas_val <- round(cm_val$byClass[, c("Sensitivity", "Specificity", "Pos Pred Value", "Neg Pred Value", "F1")], 4)
+colnames(metricas_val) <- c("Sensibilidad", "Especificidad", "Precision", "NPV", "F1_score")
+kable(metricas_val, caption = "Rendimiento final de Gradient Boosting en el conjunto de Validación")
+```
+
+Al evaluar el modelo seleccionado sobre la partición de validación
+compuesta por 144 observaciones obtenemos una exactitud global del
+$72.22\%$ y un error del $27.78\%$ con 104 aciertos totales: 101 de
+`Improve` y 3 de `No effect`.
+
+Este resultado es practicamente idéntico al obtenido en el conjunto de
+prueba ( $72.28\%$ ), lo que demuestra una sólida capacidad de
+generalización y descarta la presencia de sobreajuste.
+
+Además, en validación mantiene su capacidad para identificar
+correctamente casos reales de `No effect` (sensibilidad de $0.0909$,
+precisión de $0.3333$ y F1-score de $0.1429$ ), mientras que la clase
+`Worsen`no logra clasificarse debido a su extrema escasez muestral
+(apenas 3 casos en validación).
+
+# Conclusiones 
+- *Reducción de la dimensionalidad* : por lo analizado parece ser que no nos 
+conviene generar variables dummy con genero_fav pues aumentamos demasiado la 
+dimensionalidad. Por otro lado, nuestro conjunto de variable no parece mostrar
+una forma muy clara de reducir su dimensionalidad teniendo en cuenta todas las 
+variables, tanto usando PCA como MDS. Finalmente si solo tenemos en cuenta las 
+variables frecuencias nos ha surgido una oportunidad de reducir la dimensionalidad
+que habría que analizar en un futuro. 
+
+- *Aprendizaje no supervisado/Clustering* : Por la naturaleza de nuestros datos
+decidimos usar la métrica gower que se adapta más a datos mixtos con variables 
+binarias y categóricas. Habiendo probado varias aproximaciones, estas coinciden 
+en que la mejor partición es en dos grupos, aunque no hemos observado una estructura
+sólida como tal. Tras nuestro análisis concluimos que los datos no parecen tener una
+estructura cluster clara por el momento. 
+
+- *Aprendizaje supervidado* : 
+
+
+# Trabajo a futuro
+- En esta sección hablaremos de trabajo que probaremos antes de la entrega final y 
+de trabajo que podríamos hacer más allá de la entrega. 
+
+- Para continuar este estudio podríamos binarizar nuestra variable
+`efectos` y aplicar regresión logística, al haber pocos casos de
+`Worsen`en la muestra, agrupar la respuesta en dos categorías (mejora y
+no mejora) permitiría usar regresión logística, un modelo más
+interpretable y cque creemos que puede mejorar el rendimiento por
+nuestro desequilibrio en la variable respuesta multiclase.
+
+- También podríamos intentar tratar nuestros datos desvalanceados en la variable 
+respuesta como puede ser  duplicando las observaciones de `Worsen`, si mantenemos
+la clasificación en tres grupos esto ayudaría a los algoritmos a
+detectar esta categoría minoritaria. O incluso aplicando técnicas de remuestreo.
+
+- También podemos continuar el análisis viendo si aporta algo la reducción dimensional
+de solo las frecuencias musicales o de igual forma probar clusters con solo esas
+variables. 
+
+- Otros posibles trabajos a futuro es crear una métrica que se adapte a nuestros 
+datos desde cero o por ejemplo repetir el analisis devolviendo la variable bpm 
+que dejamos en cuarentena tras el EDA. 
+
+Como nuestros datos parece ser que no son especialmente buenos y como ya vimos 
+hay dudas sobre la calidad de los mismos (poca información de gente mayor, 
+autodiagnósticos, etc), podemos seguir probando una gran posibilidad de alternativas
+aunque se debe tener cuidado de no forzar demasiado los datos, como ya hemos citado
+previamente a "Ronald Coase"
+
+# Uso de Inteligencia Artificial
+
+Durante la realización de este trabajo hemos utilizado la inteligencia
+artificial principalmente como ayuda para programar el código en R,
+sobre todo a la hora de hacer gráficas, y para solucionar los errores
+que nos iban apareciendo al renderizarlo.
+
+También la hemos utilizado para resolver algunos conflictos de versiones que nos
+han surgido entre librerias (ggplot y ploty, con el objeto pointshape al usar ploty)
+o encontrar erratas (como algunas tildes).
+
+En todo caso, el uso de la inteligencia artificial ha sido como herramienta, yendo
+por delante nuestro criterio a la hora de tomar decisiones. 

@@ -2188,11 +2188,10 @@ cercanos, Árboles de decisión, Bagging (Random Forest) y Boosting
 
 Comenzamos evaluando el algortimo de los k-Vecinos más cercanos (k-NN).
 Este método clasifica cada observación según la categoría mayoritaria de
-sus k vecinos más próximos. Aunque nuestro modelo tiene variables mixtas
-como anteriormente lo hemos codificado numéricamente podemos aplicar la
-distancia Euclídea. Para aplicarlo correctamente estandarizamos las
-variables evitando que escalas mayores dominen las distancias y
-realizamos una búsqueda en cuadrícula.
+sus k vecinos más próximos. Usamos la distancia de Gower calculada
+anteriormente. Para aplicarlo correctamente estandarizamos las variables
+evitando que escalas mayores dominen las distancias y realizamos una
+búsqueda en cuadrícula.
 
 Para fijar el valor del hiperparámetro k realizamos una búsqueda en
 cuadrícula evaliando valores impares entre 3 y 21.
@@ -2202,40 +2201,91 @@ cuadrícula evaliando valores impares entre 3 y 21.
 #| echo: false
 #| message: false
 #| warning: false
-
+library(cluster)
 library(caret)
 library(dplyr)
 library(knitr)
 
-# 1. Validación cruzada 5-fold y Grid Search para k-NN 
-ctrl <- trainControl(method = "cv", number = 5)
+# Función auxiliar: predice k-NN a partir de una matriz de distancias de Gower (filas = a predecir, cols = referencia)
+predecir_knn_gower <- function(dist_mat, y_train, k) {
+  niveles <- levels(y_train)
+  preds <- apply(dist_mat, 1, function(d) {
+    vecinos <- order(d)[1:k]
+    votos <- table(factor(y_train[vecinos], levels = niveles))
+    names(which.max(votos))
+  })
+  factor(preds, levels = niveles)
+}
 
+# Reconstruimos los tipos de variable (binarias como factor, frecuencias como ordinales) para Gower
+preparar_gower <- function(df) {
+  df_out <- as.data.frame(df)
+  df_out$efectos <- NULL
+  
+  for (col in names(df_out)) {
+    if (grepl("^f_", col)) {
+      # Las frecuencias de escucha (1 a 4) las pasamos a factor ordinal
+      df_out[[col]] <- ordered(df_out[[col]])
+    } else if (col %in% c("trabajando", "instrumentista", "musico", "explorador", "extranjero") ||
+               grepl("^(genero_|plataforma_)", col)) {
+      # Las binarias y dummies (0/1) las pasamos a factor nominal
+      df_out[[col]] <- factor(df_out[[col]])
+    }
+    # El resto (edad, horas_pd, ansiedad, depresion, insomnio, ocd) quedan numéricas
+  }
+  return(df_out)
+}
+
+X_train_g <- preparar_gower(train_sup)
+y_train_g <- train_sup$efectos
+X_test_g  <- preparar_gower(test_sup)
+y_test_g  <- test_sup$efectos
+
+# Calculamos la matriz de distancias de Gower de entrenamiento directamente aquí
+mat_gower_train <- as.matrix(daisy(X_train_g, metric = "gower"))
+
+# 1. Validación cruzada 5-fold y Grid Search para k-NN con distancia de Gower
+valores_k <- c(3, 5, 7, 9, 11, 15)
 set.seed(123)
-mod_knn <- train(
-  efectos ~ .,
-  data = train_sup,
-  method = "knn",
-  preProcess = c("center", "scale"),
-  tuneGrid = expand.grid(k = c(3, 5, 7, 9, 11, 15, 21)),
-  trControl = ctrl
-)
+folds <- createFolds(y_train_g, k = 5, list = TRUE)
 
-# 2. Resultados del Grid Search en Entrenamiento
-tabla_grid_knn <- mod_knn$results %>%
-  transmute(
-    Vecinos_k = k,
-    Exactitud_CV = round(Accuracy, 4),
-    Error_CV = round(1 - Accuracy, 4),
-    Exactitud_DT = round(AccuracySD, 4)
+resultados_cv <- lapply(valores_k, function(k_val) {
+  acc_folds <- sapply(folds, function(idx_val) {
+    d_sub <- mat_gower_train[idx_val, -idx_val, drop = FALSE]
+    pred_f <- predecir_knn_gower(d_sub, y_train_g[-idx_val], k = k_val)
+    mean(pred_f == y_train_g[idx_val])
+  })
+  data.frame(
+    Vecinos_k = k_val,
+    Exactitud_CV = round(mean(acc_folds), 4),
+    Error_CV = round(1 - mean(acc_folds), 4),
+    Exactitud_DT = round(sd(acc_folds), 4)
   )
-kable(tabla_grid_knn, caption = "Búsqueda de hiperparámetros para k-NN (5-Fold CV en Train)")
+})
+
+tabla_grid_knn <- bind_rows(resultados_cv)
+kable(tabla_grid_knn, caption = "Búsqueda de hiperparámetros para k-NN con distancia de Gower (5-Fold CV en Train)")
 
 # Gráfico de evolución de la exactitud según k
-plot(mod_knn, main = "Evolución de la exactitud en CV según el número de vecinos (k)")
+plot(
+  tabla_grid_knn$Vecinos_k, tabla_grid_knn$Exactitud_CV,
+  type = "b", pch = 19, col = "#2c7fb8",
+  xlab = "Número de vecinos (k)", ylab = "Exactitud media (5-Fold CV)",
+  main = "Evolución de la exactitud en CV según k (Distancia de Gower)"
+)
 
-# 3. Evaluación sobre el conjunto de prueba (test_sup) con el k óptimo
-pred_knn <- predict(mod_knn, newdata = test_sup)
-cm_knn <- confusionMatrix(pred_knn, test_sup$efectos, mode = "everything")
+# 2. Selección del k óptimo y evaluación sobre el conjunto de prueba (test_sup)
+k_optimo   <- tabla_grid_knn$Vecinos_k[which.max(tabla_grid_knn$Exactitud_CV)]
+acc_cv_opt <- max(tabla_grid_knn$Exactitud_CV) * 100
+acc_cv_k3  <- tabla_grid_knn$Exactitud_CV[tabla_grid_knn$Vecinos_k == 3] * 100
+
+datos_tr_te  <- rbind(X_train_g, X_test_g)
+d_tr_te      <- as.matrix(daisy(datos_tr_te, metric = "gower"))
+n_tr_tot     <- nrow(X_train_g)
+d_test_train <- d_tr_te[(n_tr_tot + 1):nrow(datos_tr_te), 1:n_tr_tot, drop = FALSE]
+
+pred_knn <- predecir_knn_gower(d_test_train, y_train_g, k = k_optimo)
+cm_knn   <- confusionMatrix(pred_knn, y_test_g, mode = "everything")
 
 # Matriz de confusión 3x3
 cm_knn$table
@@ -2243,25 +2293,33 @@ cm_knn$table
 # Métricas por clase en Test
 metricas_knn <- round(cm_knn$byClass[, c("Sensitivity", "Specificity", "Pos Pred Value", "Neg Pred Value", "F1")], 4)
 colnames(metricas_knn) <- c("Sensibilidad", "Especificidad", "Precision", "NPV", "F1_score")
-kable(metricas_knn, caption = "Métricas por clase en prueba para k-NN (k óptimo)")
+kable(metricas_knn, caption = paste0("Métricas por clase en prueba para k-NN con Gower (k = ", k_optimo, ")"))
+
+# Variables para el texto dinámico
+acc_test_knn <- round(cm_knn$overall["Accuracy"] * 100, 2)
+err_test_knn <- round((1 - cm_knn$overall["Accuracy"]) * 100, 2)
+aciertos_knn <- sum(diag(cm_knn$table))
+total_test   <- sum(cm_knn$table)
+sens_imp     <- round(cm_knn$byClass["Class: Improve", "Sensitivity"], 4)
+f1_imp       <- round(cm_knn$byClass["Class: Improve", "F1"], 4)
 ```
 
 Los resultados de la búsqueda en cuadrícula sobre el conjunto de
 entrenamiento muestran cómo la exactitud media en validación cruzada
-aumenta a medida que crece el número de vecinos, pasando del $65.19\%$
-con $k=3$ hasta alzanzar su óptimo en $k=21$ con una exactitud media del
-$73.56\%$.
+aumenta a medida que crece el número de vecinos, pasando del $69.88\%$
+con $k=3$ hasta alzanzar su óptimo en $k=15$ con una exactitud media del
+$73.29\%$.
 
 Al evaluar este modeo sobre el conjunto de prueba se obtiene una
-exactitud global del $74.26\%$ (150 aciertos sobre 202 observaciones),
-un error del $25.74\%$, lo que mejora en casi 10 puntos porcentuales el
-resultado del clasificador lineal LDA, $64.85\%$ .
+exactitud global del $75.24\%$ (152 aciertos sobre 202 observaciones),
+lo que mejora en casi 10 puntos porcentuales el resultado del
+clasificador lineal LDA, $64.85\%$ .
 
 Sin embargo, k-NN tiene limitaciones en datos desbalanceados, el
 algoritmo asigna casi todas las observaciones a la clase mayoritaria
-(sensibilidad de $0.9934$ y F-score de $0.8547$ ), pero no logra
-detectar ninguno de los casos reales de `No effect`ni de `Worsen`
-(sensibilidad del $0\%$ en ambas).
+(sensibilidad de $0.9801$ y F-score de $0.8555$ ), pero no logra
+detectar ninguno de los casos reales de `Worsen` (sensibilidad del
+$0\%$).
 
 ## Modelo 2: Árbol de decisión
 
@@ -2491,7 +2549,7 @@ detección en `No effect` (sensibilidad de $0.0638$ y F1-score de
 $0,1017$), mientras que `Worse`sigue sin poder discriminarse por si
 escasa represnetación muestral ( $0\%$ de sensibilidad).
 
-## Comparación de modelos
+# Comparación de modelos
 
 Una vez ajustados y evaluados todos los algortimos de clasificación
 sobre el conjunto de prueba, reunimos sus métricas principales en una
@@ -2509,20 +2567,19 @@ y el F1-score.
 #| echo: false
 #| message: false
 #| warning: false
-
 library(dplyr)
 library(knitr)
 
 # Extraer métricas clave de cada modelo en CV y en Test (test_sup)
 resumen_modelos <- data.frame(
   Modelo = c(
-    "1. k-NN (k = 21)",
+    paste0("1. k-NN Gower (k = ", k_optimo, ")"),
     "2. Árbol de Decisión (cp = 0.05)",
     "3. Random Forest (mtry = 2)",
     "4. Gradient Boosting (100 árb., prof. 1)"
   ),
   Exactitud_CV = c(
-    round(max(mod_knn$results$Accuracy), 4),
+    round(max(tabla_grid_knn$Exactitud_CV), 4),
     round(max(mod_arbol$results$Accuracy), 4),
     round(max(mod_rf$results$Accuracy), 4),
     round(max(mod_gbm$results$Accuracy), 4)
@@ -2563,7 +2620,7 @@ kable(resumen_modelos, caption = "Comparativa global de rendimiento en Validaci�
 ```
 
 A partir de la tabla comparativa, descartamos el Árbol de decisión
-($cp=0.05$ ) y el k-NN ( $k=21$ ) porque, a pesar de tener una exactitud
+($cp=0.05$ ) y el k-NN ( $k=15$ ) porque, a pesar de tener una exactitud
 en prueba alta colapsan en la clase mayoritaria y obtienen una
 sensibilidad nula en las minoritarias.
 
@@ -2574,7 +2631,7 @@ $0.0638$, y F1-score de $0,1017$ en la detección de la categoría
 minoritaria `No effect`, demostrando mayor capacidad para capturar
 patrones en datos desbalanceados.
 
-## Evaluación final
+# Evaluación final
 
 Una vez seleccionado Gradient Boosting como el modelo óptimo a partir de
 la comparativa de entrenamiento y prueba, procedemos a evaluarlo sobre
@@ -2623,7 +2680,6 @@ correctamente casos reales de `No effect` (sensibilidad de $0.0909$,
 precisión de $0.3333$ y F1-score de $0.1429$ ), mientras que la clase
 `Worsen`no logra clasificarse debido a su extrema escasez muestral
 (apenas 3 casos en validación).
-
 # Conclusiones 
 - *Reducción de la dimensionalidad* : por lo analizado parece ser que no nos 
 conviene generar variables dummy con genero_fav pues aumentamos demasiado la 
@@ -2640,7 +2696,13 @@ en que la mejor partición es en dos grupos, aunque no hemos observado una estru
 sólida como tal. Tras nuestro análisis concluimos que los datos no parecen tener una
 estructura cluster clara por el momento. 
 
-- *Aprendizaje supervidado* : 
+- *Aprendizaje supervidado* : el fuerte desequilibrio hacia la clase
+mayoritaria condiciona todos los modelos, LDA sufre subajuste y el árbol
+de decisión colapsa en esta categoría, mientras que con k-NN se logra la
+menor exactitud. Por ello seleccionamos Gradient BOosting como modelo
+final por tener la mejor exactitud, captar las clase `No effect` y
+demostrando generalización entre prueba y validación, quedando
+únicamente la clase `Worsen` sin detectar por su extrema escasez. 
 
 
 # Trabajo a futuro
