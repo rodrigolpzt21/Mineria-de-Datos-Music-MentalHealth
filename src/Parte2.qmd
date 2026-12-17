@@ -2160,11 +2160,31 @@ kable(data.frame(
 metricas_lda <- round(cm_lda$byClass[, c("Sensitivity", "Specificity", "Pos Pred Value", "Neg Pred Value", "F1")], 4)
 colnames(metricas_lda) <- c("Sensibilidad", "Especificidad", "Precision", "NPV", "F1_score")
 kable(metricas_lda, caption = "Métricas de rendimiento por clase en prueba (LDA)")
+
+soporte <- colSums(cm_lda$table)
+f1_clases <- metricas_lda[, "F1_score"]
+
+validos <- !is.na(f1_clases)
+f1_macro <- mean(f1_clases[validos])
+f1_ponderado <- sum(f1_clases[validos] * soporte[validos]) / sum(soporte[validos])
+
+f1_global <- data.frame(
+  F1_Macro = round(f1_macro, 4),
+  F1_Ponderado = round(f1_ponderado, 4)
+)
+
+kable(f1_global, row.names = FALSE, caption = "F1 global en prueba (LDA)")
 ```
+
 
 Al evaluar el modelo base de Análisis Discriminante Lineal (LDA) sobre
 el conjunto de prueba vemos el impacto del desequilibrio de nuestras
-clases. El modelo alcanza una exactitud global del $64.85\%$ (un error
+clases. El f1 de media simple nos deja ver como afecta el desequilibrio de las 
+clases dandonos un valor de $0.31$, mientras que el ponderado se queda solo en 
+$0.62$ viendo que mejora gracias a que hay más muestras de `Improve`, pero que 
+sigue siendo bastante malo.
+
+El modelo alcanza una exactitud global del $64.85\%$ (un error
 del $35.15\%$), prácticamente idéntica al $65.15\%$ obtenido en
 validación cruzada. Esto nos confirma que no existe sobreajuste, pero
 demuestra que un modelo lineal es incapaz de capturar la complejidad
@@ -2302,6 +2322,21 @@ aciertos_knn <- sum(diag(cm_knn$table))
 total_test   <- sum(cm_knn$table)
 sens_imp     <- round(cm_knn$byClass["Class: Improve", "Sensitivity"], 4)
 f1_imp       <- round(cm_knn$byClass["Class: Improve", "F1"], 4)
+
+# Métricas F1 globales en Test (Macro y Ponderado)
+soporte_knn <- colSums(cm_knn$table)
+f1_clases_knn <- cm_knn$byClass[, "F1"]
+
+validos_knn <- !is.na(f1_clases_knn)
+f1_macro_knn <- mean(f1_clases_knn[validos_knn])
+f1_pond_knn  <- sum(f1_clases_knn[validos_knn] * soporte_knn[validos_knn]) / sum(soporte_knn[validos_knn])
+
+f1_global_knn <- data.frame(
+  F1_Macro = round(f1_macro_knn, 4),
+  F1_Ponderado = round(f1_pond_knn, 4)
+)
+
+kable(f1_global_knn, row.names = FALSE, caption = paste0("F1 global en prueba para k-NN con Gower (k = ", k_optimo, ")"))
 ```
 
 Los resultados de la búsqueda en cuadrícula sobre el conjunto de
@@ -2310,10 +2345,11 @@ aumenta a medida que crece el número de vecinos, pasando del $69.88\%$
 con $k=3$ hasta alzanzar su óptimo en $k=15$ con una exactitud media del
 $73.29\%$.
 
-Al evaluar este modeo sobre el conjunto de prueba se obtiene una
+Al evaluar este modelo sobre el conjunto de prueba se obtiene una
 exactitud global del $75.24\%$ (152 aciertos sobre 202 observaciones),
 lo que mejora en casi 10 puntos porcentuales el resultado del
-clasificador lineal LDA, $64.85\%$ .
+clasificador lineal LDA, $64.85\%$ . El f1-macro global da 0.5, siendo algo mejor
+que el anterior modelo, el f1-ponderado si que se mantiene en $0.61$. 
 
 Sin embargo, k-NN tiene limitaciones en datos desbalanceados, el
 algoritmo asigna casi todas las observaciones a la clase mayoritaria
@@ -2332,6 +2368,7 @@ rendimiento. Para fijar su valor óptimo ejecutamos una búsqueda en
 cuadrícula probando distintos valores de cp mediante valiación cruzada
 de 5 folds.
 
+
 ```{r}
 #| label: modelo-arbol
 #| echo: false
@@ -2340,6 +2377,7 @@ de 5 folds.
 
 library(caret)
 library(rpart)
+library(rpart.plot)
 library(dplyr)
 library(knitr)
 
@@ -2365,10 +2403,17 @@ tabla_grid_arbol <- mod_arbol$results %>%
   )
 kable(tabla_grid_arbol, caption = "Búsqueda de hiperparámetros (poda post-pruning cp) para Árbol de Decisión (5-Fold CV)")
 
-# 3. Visualización de la estructura del árbol final podado
+# 3. Visualización del árbol final podado con rpart.plot
 if (nrow(mod_arbol$finalModel$frame) > 1) {
-  plot(mod_arbol$finalModel, uniform = TRUE, margin = 0.1, main = "Árbol de Decisión óptimo tras la poda")
-  text(mod_arbol$finalModel, use.n = TRUE, cex = 0.75)
+  rpart.plot(
+    mod_arbol$finalModel,
+    type = 2,
+    extra = "auto",        # Muestra probabilidades por clase y % de observaciones en cada nodo
+    fallen.leaves = TRUE,
+    box.palette = "BuGn",  # Paleta similar a los tonos azul/verde del gráfico de ejemplo
+    shadow.col = "gray85",
+    main = "Árbol de Decisión óptimo tras la poda"
+  )
 } else {
   cat("Tras la poda óptima (cp =", mod_arbol$bestTune$cp, "), el árbol se reduce al nodo raíz (clase mayoritaria: Improve).\n")
 }
@@ -2380,20 +2425,34 @@ cm_arbol <- confusionMatrix(pred_arbol, test_sup$efectos, mode = "everything")
 # Matriz de confusión 3x3
 cm_arbol$table
 
-# Métricas por clase en Test 
+# Métricas por clase en Test
 metricas_arbol <- round(cm_arbol$byClass[, c("Sensitivity", "Specificity", "Pos Pred Value", "Neg Pred Value", "F1")], 4)
 colnames(metricas_arbol) <- c("Sensibilidad", "Especificidad", "Precision", "NPV", "F1_score")
 kable(metricas_arbol, caption = "Métricas por clase en prueba para Árbol de Decisión")
-```
 
+# 5. F1 global en Test (Macro y Ponderado)
+soporte_arbol   <- colSums(cm_arbol$table)
+f1_clases_arbol <- cm_arbol$byClass[, "F1"]
+f1_clases_arbol[is.na(f1_clases_arbol)] <- 0
+soporte_arbol <- colSums(cm_arbol$table)
+
+f1_macro_arbol <- mean(f1_clases_arbol)
+f1_pond_arbol  <- sum(f1_clases_arbol * soporte_arbol) / sum(soporte_arbol)
+
+
+kable(f1_global_arbol, row.names = FALSE, caption = "F1 global en prueba para Árbol de Decisión")
+```
 Los valores bajos de `cp` obtiene una exactitud inferior al $70\%$. Al
 aumentar la poda hasta $cp=0.05$ el árbol se simplifica al nodo raíz y
 alcanza su mejor rendimiento ( $74.09\%$ de exactitud). En el conjunto
 de prueba se consigue una de $74.75\%$ (151 aciertos de 202) pero
 clasifica todas las observaciones en la clase mayoritaria con un $0\%$
 de sensibilidad en las demás categorías. Esto confirma que un único
-árbol es insuficiente por el desequilibrio de clases, así que pasamos a
-métodos de ensamblado.
+árbol es insuficiente por el desequilibrio de clases,pues no es muy útil un 
+modelo que consta en predecir que siempre será improve. También podemos ver como
+ambos métodos de f1 salen bastante malos siendo el macro claramente que evalua
+todas las clases por igual en el que este modelo sale perjudicado. 
+Así habiendo analizado esto, pasamos a métodos de ensamblado.
 
 ## Modelo 3: Random Forest
 
@@ -2470,13 +2529,17 @@ clase mayoritaria (sensibilidad de $0.9868$ y F1-score de $0.8514$ ), es
 el primer modelo que logra identificar correctamente casos reales de
 `No effect` sin apenas perder aciertos en el grupo principal.
 
+Aun así este modelo vuelve a ignorar casi por completo las otras dos variables 
+por lo que no es un modelo que nos sea muy util y que daría malos valores de
+f1-score globales.
+
 ## Modelo 4: Gradient Boosting
 
 Por último, evaluamos un método de ensamblado basado en boosting
 mediante el algoritmo Gradient Boosting. A diferencia de Random Forest
 construye árboles de forma secuencial dando más peso en cada paso a las
 observaciones mal clasificadas para corregir los errores anteriores y
-reducir el sesgo. Regulamos la complejidad del modelo mediate tres
+reducir el sesgo. Regulamos la complejidad del modelo mediante tres
 hiperparámetros: el número de árboles (entre 50 y 100), la profundidad
 máxima de cada árbol (entre 1 y 3) y la tasa de aprendizaje (0.05 y 0.1)
 que controla cuánto aporta cada nuebo árbol al conjunto.
@@ -2536,6 +2599,23 @@ cm_gbm$table
 metricas_gbm <- round(cm_gbm$byClass[, c("Sensitivity", "Specificity", "Pos Pred Value", "Neg Pred Value", "F1")], 4)
 colnames(metricas_gbm) <- c("Sensibilidad", "Especificidad", "Precision", "NPV", "F1_score")
 kable(metricas_gbm, caption = "Métricas por clase en prueba para Gradient Boosting")
+
+# Métricas globales en Test (Exactitud, Error, F1 Macro y F1 Ponderado)
+f1_clases_gbm <- cm_gbm$byClass[, "F1"]
+f1_clases_gbm[is.na(f1_clases_gbm)] <- 0
+soporte_gbm <- colSums(cm_gbm$table)
+
+f1_macro_gbm <- mean(f1_clases_gbm)
+f1_pond_gbm  <- sum(f1_clases_gbm * soporte_gbm) / sum(soporte_gbm)
+
+globales_gbm <- data.frame(
+  Exactitud = round(cm_gbm$overall["Accuracy"], 4),
+  Error = round(1 - cm_gbm$overall["Accuracy"], 4),
+  F1_Macro = round(f1_macro_gbm, 4),
+  F1_Ponderado = round(f1_pond_gbm, 4)
+)
+
+kable(globales_gbm, row.names = FALSE, caption = "Métricas globales en prueba para Gradient Boosting")
 ```
 
 El modelo alcanza su mejor rendimiento con 100 árboles de profundidad 1
@@ -2547,7 +2627,9 @@ Aunque cede ligeramente en exactitud global al arriesgar más en
 categorías minoritarias, es el modelo que alcanza mayor capacidad de
 detección en `No effect` (sensibilidad de $0.0638$ y F1-score de
 $0,1017$), mientras que `Worse`sigue sin poder discriminarse por si
-escasa represnetación muestral ( $0\%$ de sensibilidad).
+escasa represnetación muestral ( $0\%$ de sensibilidad). Además mirando los F1
+globales nos dan valores bastante malos a niveles generales (dentro de que el 0,6
+de uno de ellos sea debido a los datos desvalanceados)
 
 # Comparación de modelos
 
@@ -2619,17 +2701,24 @@ resumen_modelos <- data.frame(
 kable(resumen_modelos, caption = "Comparativa global de rendimiento en Validación Cruzada (Train) y Prueba (Test)")
 ```
 
-A partir de la tabla comparativa, descartamos el Árbol de decisión
-($cp=0.05$ ) y el k-NN ( $k=15$ ) porque, a pesar de tener una exactitud
-en prueba alta colapsan en la clase mayoritaria y obtienen una
-sensibilidad nula en las minoritarias.
+A partir de la tabla comparativa,podemos ver que tienen una exactitud bastante 
+parecida en los modelos, lo que no nos sorprende debido a nuestros datos desvalanceados.
 
-Entre los métodos de emsamblado seleccionamos Gradient Boosting (100
-árboles, profundidad 1) como modelo final. Obtiene el mejor rendimiento
-global en validación cruzada $75.14\%$ y alcanza la mayor sensibilidad,
-$0.0638$, y F1-score de $0,1017$ en la detección de la categoría
-minoritaria `No effect`, demostrando mayor capacidad para capturar
-patrones en datos desbalanceados.
+Por comportamiento descartamos el Árbol de decisión
+($cp=0.05$ ) y Ramdom forest. Arbol de decisión  porque, a pesar de tener una exactitud
+en prueba alta colapsa en la clase mayoritaria y obtiene una
+sensibilidad nula en las minoritarias. Y ambos modelos se dedican a predecir 
+prácticamente que todos serán improvements sin detectar los casos de las categorias
+minoritarias. 
+
+Luego entre los otros dos modelos que si que han predicho algún caso de las otras 
+categorias, seleccionamos k-NN con distancia de Gower ($k = 15$) como modelo final. 
+Pues a pesar de no tener la mayor exactitud global en el conjunto de prueba, los 
+F1 globales son los más decentes (F1-macro global $0.50$ y F1-ponderado $0.68$).
+Además tiene un F1-score de $0.8555$ en la  categoría mayoritaria Improve y en las
+otras dos categorias tiene unos F1 más altos aunque malos igualmente respecto a 
+gradient boosting,demostrando así la mejor capacidad global de 
+generalización sobre estos datos desbalanceados.
 
 # Evaluación final
 
