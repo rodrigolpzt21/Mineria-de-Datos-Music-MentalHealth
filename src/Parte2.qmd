@@ -2793,6 +2793,9 @@ final por tener la mejor exactitud, captar las clase `No effect` y
 demostrando generalización entre prueba y validación, quedando
 únicamente la clase `Worsen` sin detectar por su extrema escasez. 
 
+# Limitaciones y calidad de los datos
+Como conclusión global del trabajo, **consideramos que nuestros datos no han sido los más idóneos para abordar nuestro objetivo de estudio**. Entre las principales limitaciones encontramos la escasa representación de determinados grupos de edad, el desequilibrio de la variable respuesta y la subjetividad de algunas variables, especialmente aquellas relacionadas con la salud mental, al estar basadas en autodiagnósticos y percepciones personales. Para un mejor resultado sería conveniente rediseñar la encuesta, recogiendo una muestra más amplia y equilibrada, e incorporar instrumentos de medición más objetivos para el diagnóstico de las enfermedades mentales, como evaluaciones realizadas por profesionales de la salud mental, reduciendo así la dependencia de los autodiagnósticos De esta forma, podríamos disponer de datos de mayor calidad, reducir los posibles sesgos y obtener resultados más fiables. 
+
 
 # Trabajo a futuro
 - En esta sección hablaremos de trabajo que probaremos antes de la entrega final y 
@@ -2818,11 +2821,6 @@ variables.
 datos desde cero o por ejemplo repetir el analisis devolviendo la variable bpm 
 que dejamos en cuarentena tras el EDA. 
 
-Como nuestros datos parece ser que no son especialmente buenos y como ya vimos 
-hay dudas sobre la calidad de los mismos (poca información de gente mayor, 
-autodiagnósticos, etc), podemos seguir probando una gran posibilidad de alternativas
-aunque se debe tener cuidado de no forzar demasiado los datos, como ya hemos citado
-previamente a "Ronald Coase"
 
 # Uso de Inteligencia Artificial
 
