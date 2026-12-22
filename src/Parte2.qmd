@@ -2109,6 +2109,8 @@ identificar las categorías minoritarias (`worsen` y `no effect`) o si
 maximiza la exactitud prediciendo de forma sistemática la clase
 mayoritaria (`improve`).
 
+*Nota metodológica sobre supuestos:* en este apartado no se han contrastado formalmente la normalidad multivariante ni la igualdad de matrices de covarianza entre clases, y la presencia de variables mixtas (escalas acotadas, frecuencias codificadas como numéricas y codificaciones categóricas) hace que estos supuestos no se cumplan en sentido estricto. Por ello, el LDA se utiliza únicamente como referencia lineal inicial simplemente.
+
 ```{r}
 #| label: lda-train-cv
 #| echo: false
@@ -2439,6 +2441,18 @@ soporte_arbol <- colSums(cm_arbol$table)
 f1_macro_arbol <- mean(f1_clases_arbol)
 f1_pond_arbol  <- sum(f1_clases_arbol * soporte_arbol) / sum(soporte_arbol)
 
+# 5. F1 global en Test (Macro y Ponderado)
+soporte_arbol   <- colSums(cm_arbol$table)
+f1_clases_arbol <- cm_arbol$byClass[, "F1"]
+f1_clases_arbol[is.na(f1_clases_arbol)] <- 0
+
+f1_macro_arbol <- mean(f1_clases_arbol)
+f1_pond_arbol  <- sum(f1_clases_arbol * soporte_arbol) / sum(soporte_arbol)
+
+f1_global_arbol <- data.frame(
+  F1_Macro = round(f1_macro_arbol, 4),
+  F1_Ponderado = round(f1_pond_arbol, 4)
+)
 
 kable(f1_global_arbol, row.names = FALSE, caption = "F1 global en prueba para Árbol de Decisión")
 ```
@@ -2652,6 +2666,12 @@ y el F1-score.
 library(dplyr)
 library(knitr)
 
+extraer_metrica <- function(cm, clase, metrica, default_na = FALSE) {
+  val <- cm$byClass[paste0("Class: ", clase), metrica]
+  if (default_na) val <- dplyr::coalesce(val, 0)
+  round(as.numeric(val), 4)
+}
+
 # Extraer métricas clave de cada modelo en CV y en Test (test_sup)
 resumen_modelos <- data.frame(
   Modelo = c(
@@ -2673,28 +2693,40 @@ resumen_modelos <- data.frame(
     round(cm_gbm$overall["Accuracy"], 4)
   ),
   Sens_Improve = c(
-    round(cm_knn$byClass["Class: Improve", "Sensitivity"], 4),
-    round(cm_arbol$byClass["Class: Improve", "Sensitivity"], 4),
-    round(cm_rf$byClass["Class: Improve", "Sensitivity"], 4),
-    round(cm_gbm$byClass["Class: Improve", "Sensitivity"], 4)
+    extraer_metrica(cm_knn, "Improve", "Sensitivity"),
+    extraer_metrica(cm_arbol, "Improve", "Sensitivity"),
+    extraer_metrica(cm_rf, "Improve", "Sensitivity"),
+    extraer_metrica(cm_gbm, "Improve", "Sensitivity")
   ),
   F1_Improve = c(
-    round(cm_knn$byClass["Class: Improve", "F1"], 4),
-    round(cm_arbol$byClass["Class: Improve", "F1"], 4),
-    round(cm_rf$byClass["Class: Improve", "F1"], 4),
-    round(cm_gbm$byClass["Class: Improve", "F1"], 4)
+    extraer_metrica(cm_knn, "Improve", "F1", default_na = TRUE),
+    extraer_metrica(cm_arbol, "Improve", "F1", default_na = TRUE),
+    extraer_metrica(cm_rf, "Improve", "F1", default_na = TRUE),
+    extraer_metrica(cm_gbm, "Improve", "F1", default_na = TRUE)
   ),
   Sens_NoEffect = c(
-    round(cm_knn$byClass["Class: No.effect", "Sensitivity"], 4),
-    round(cm_arbol$byClass["Class: No.effect", "Sensitivity"], 4),
-    round(cm_rf$byClass["Class: No.effect", "Sensitivity"], 4),
-    round(cm_gbm$byClass["Class: No.effect", "Sensitivity"], 4)
+    extraer_metrica(cm_knn, "No.effect", "Sensitivity"),
+    extraer_metrica(cm_arbol, "No.effect", "Sensitivity"),
+    extraer_metrica(cm_rf, "No.effect", "Sensitivity"),
+    extraer_metrica(cm_gbm, "No.effect", "Sensitivity")
   ),
   F1_NoEffect = c(
-    round(cm_knn$byClass["Class: No.effect", "F1"], 4),
-    round(cm_arbol$byClass["Class: No.effect", "F1"], 4),
-    round(cm_rf$byClass["Class: No.effect", "F1"], 4),
-    round(cm_gbm$byClass["Class: No.effect", "F1"], 4)
+    extraer_metrica(cm_knn, "No.effect", "F1", default_na = TRUE),
+    extraer_metrica(cm_arbol, "No.effect", "F1", default_na = TRUE),
+    extraer_metrica(cm_rf, "No.effect", "F1", default_na = TRUE),
+    extraer_metrica(cm_gbm, "No.effect", "F1", default_na = TRUE)
+  ),
+  Sens_Worsen = c(
+    extraer_metrica(cm_knn, "Worsen", "Sensitivity"),
+    extraer_metrica(cm_arbol, "Worsen", "Sensitivity"),
+    extraer_metrica(cm_rf, "Worsen", "Sensitivity"),
+    extraer_metrica(cm_gbm, "Worsen", "Sensitivity")
+  ),
+  F1_Worsen = c(
+    extraer_metrica(cm_knn, "Worsen", "F1", default_na = TRUE),
+    extraer_metrica(cm_arbol, "Worsen", "F1", default_na = TRUE),
+    extraer_metrica(cm_rf, "Worsen", "F1", default_na = TRUE),
+    extraer_metrica(cm_gbm, "Worsen", "F1", default_na = TRUE)
   )
 )
 
@@ -2712,7 +2744,7 @@ prácticamente que todos serán improvements sin detectar los casos de las categ
 minoritarias. 
 
 Luego entre los otros dos modelos que si que han predicho algún caso de las otras 
-categorias, seleccionamos k-NN con distancia de Gower ($k = 15$) como modelo final. 
+categorias, seleccionamos **k-NN con distancia de Gower ($k = 15$)** como **modelo final.** 
 Pues a pesar de no tener la mayor exactitud global en el conjunto de prueba, los 
 F1 globales son los más decentes (F1-macro global $0.50$ y F1-ponderado $0.68$).
 Además tiene un F1-score de $0.8555$ en la  categoría mayoritaria Improve y en las
@@ -2722,7 +2754,7 @@ generalización sobre estos datos desbalanceados.
 
 # Evaluación final
 
-Una vez seleccionado Gradient Boosting como el modelo óptimo a partir de
+Una vez seleccionado k-NN con distancia de Gower como el modelo óptimo a partir de
 la comparativa de entrenamiento y prueba, procedemos a evaluarlo sobre
 el conjunto de validación, partición que ha sido reservada desde el
 principio. Este paso se aplica exclusivamente al modelo ganador para
@@ -2735,12 +2767,23 @@ generalización frente a datos nuevos.
 #| message: false
 #| warning: false
 
+library(cluster)
 library(caret)
 library(knitr)
 
-# Evaluación exclusiva del modelo seleccionado (Gradient Boosting) en Validación
-pred_val <- predict(mod_gbm, newdata = val_sup)
-cm_val <- confusionMatrix(pred_val, val_sup$efectos, mode = "everything")
+# Preparar validación con la misma codificación de tipos usada en k-NN
+X_val_g <- preparar_gower(val_sup)
+y_val_g <- val_sup$efectos
+
+# Distancias de Gower de validación (filas) frente a entrenamiento (columnas)
+datos_tr_val <- rbind(X_train_g, X_val_g)
+d_tr_val     <- as.matrix(daisy(datos_tr_val, metric = "gower"))
+n_tr_tot     <- nrow(X_train_g)
+d_val_train  <- d_tr_val[(n_tr_tot + 1):nrow(datos_tr_val), 1:n_tr_tot, drop = FALSE]
+
+# Evaluación exclusiva del modelo seleccionado (k-NN Gower) en Validación
+pred_val <- predecir_knn_gower(d_val_train, y_train_g, k = k_optimo)
+cm_val   <- confusionMatrix(pred_val, y_val_g, mode = "everything")
 
 # 1. Exactitud y error global en Validación
 cat("Exactitud en Validación:", round(cm_val$overall["Accuracy"] * 100, 2), "%\n")
@@ -2749,26 +2792,19 @@ cat("Error en Validación:", round((1 - cm_val$overall["Accuracy"]) * 100, 2), "
 # 2. Matriz de confusión 3x3 en Validación
 cm_val$table
 
-# 3. Métricas desglosadas por clase en Validación 
+# 3. Métricas desglosadas por clase en Validación
 metricas_val <- round(cm_val$byClass[, c("Sensitivity", "Specificity", "Pos Pred Value", "Neg Pred Value", "F1")], 4)
 colnames(metricas_val) <- c("Sensibilidad", "Especificidad", "Precision", "NPV", "F1_score")
-kable(metricas_val, caption = "Rendimiento final de Gradient Boosting en el conjunto de Validación")
+kable(metricas_val, caption = paste0("Rendimiento final de k-NN con Gower (k = ", k_optimo, ") en el conjunto de Validación"))
 ```
 
-Al evaluar el modelo seleccionado sobre la partición de validación
-compuesta por 144 observaciones obtenemos una exactitud global del
-$72.22\%$ y un error del $27.78\%$ con 104 aciertos totales: 101 de
-`Improve` y 3 de `No effect`.
 
-Este resultado es practicamente idéntico al obtenido en el conjunto de
-prueba ( $72.28\%$ ), lo que demuestra una sólida capacidad de
-generalización y descarta la presencia de sobreajuste.
+Al evaluar el modelo seleccionado (**k-NN con distancia de Gower**, $k = 15$) sobre la partición de validación compuesta por 144 observaciones, obtenemos una exactitud global del $74.31\%$ y un error del $25.69\%$, con 107 aciertos totales: 106 de `Improve`, 1 de `No.effect` y 0 de `Worsen`.
 
-Además, en validación mantiene su capacidad para identificar
-correctamente casos reales de `No effect` (sensibilidad de $0.0909$,
-precisión de $0.3333$ y F1-score de $0.1429$ ), mientras que la clase
-`Worsen`no logra clasificarse debido a su extrema escasez muestral
-(apenas 3 casos en validación).
+Este resultado es muy similar al obtenido en el conjunto de prueba ($75.24\%$), lo que respalda la estabilidad del modelo y descarta un sobreajuste evidente.
+
+En el desglose por clase, el modelo sigue concentrando casi todo su rendimiento en `Improve` (sensibilidad de $0.9815$, precisión de $0.7518$ y F1-score de $0.8514$), mientras que su capacidad para recuperar `No.effect` es muy limitada (sensibilidad de $0.0303$, precisión de $0.3333$ y F1-score de $0.0556$). Por su parte, la clase `Worsen` no logra clasificarse (sensibilidad de $0.0000$; precisión y F1 no definidos al no haber predicciones positivas), reflejando tanto el desequilibrio global como la escasez muestral en validación (apenas 3 casos reales).
+
 # Conclusiones 
 - *Reducción de la dimensionalidad* : por lo analizado parece ser que no nos 
 conviene generar variables dummy con genero_fav pues aumentamos demasiado la 
@@ -2785,22 +2821,15 @@ en que la mejor partición es en dos grupos, aunque no hemos observado una estru
 sólida como tal. Tras nuestro análisis concluimos que los datos no parecen tener una
 estructura cluster clara por el momento. 
 
-- *Aprendizaje supervidado* : el fuerte desequilibrio hacia la clase
-mayoritaria condiciona todos los modelos, LDA sufre subajuste y el árbol
-de decisión colapsa en esta categoría, mientras que con k-NN se logra la
-menor exactitud. Por ello seleccionamos Gradient BOosting como modelo
-final por tener la mejor exactitud, captar las clase `No effect` y
-demostrando generalización entre prueba y validación, quedando
-únicamente la clase `Worsen` sin detectar por su extrema escasez. 
-
-# Limitaciones y calidad de los datos
-Como conclusión global del trabajo, **consideramos que nuestros datos no han sido los más idóneos para abordar nuestro objetivo de estudio**. Entre las principales limitaciones encontramos la escasa representación de determinados grupos de edad, el desequilibrio de la variable respuesta y la subjetividad de algunas variables, especialmente aquellas relacionadas con la salud mental, al estar basadas en autodiagnósticos y percepciones personales. Para un mejor resultado sería conveniente rediseñar la encuesta, recogiendo una muestra más amplia y equilibrada, e incorporar instrumentos de medición más objetivos para el diagnóstico de las enfermedades mentales, como evaluaciones realizadas por profesionales de la salud mental, reduciendo así la dependencia de los autodiagnósticos De esta forma, podríamos disponer de datos de mayor calidad, reducir los posibles sesgos y obtener resultados más fiables. 
-
+- *Aprendizaje supervisado*: el fuerte desequilibrio hacia la clase mayoritaria
+condiciona todos los modelos; LDA sufre subajuste y el árbol de decisión colapsa
+en la categoría dominante. Por ello seleccionamos k-NN con distancia de Gower 
+($k = 15$) como modelo final por su comportamiento global en prueba (exactitud 
+del $75.24\%$, superior a la de Gradient Boosting en ese corte) y su consistencia 
+en validación ($74.31\%$ de exactitud), aunque su capacidad para detectar 
+`No.effect` sigue siendo muy baja y `Worsen` queda sin detectar por su extrema escasez.
 
 # Trabajo a futuro
-- En esta sección hablaremos de trabajo que probaremos antes de la entrega final y 
-de trabajo que podríamos hacer más allá de la entrega. 
-
 - Para continuar este estudio podríamos binarizar nuestra variable
 `efectos` y aplicar regresión logística, al haber pocos casos de
 `Worsen`en la muestra, agrupar la respuesta en dos categorías (mejora y
@@ -2819,7 +2848,16 @@ variables.
 
 - Otros posibles trabajos a futuro es crear una métrica que se adapte a nuestros 
 datos desde cero o por ejemplo repetir el analisis devolviendo la variable bpm 
-que dejamos en cuarentena tras el EDA. 
+que dejamos en cuarentena tras el EDA.
+
+-También continuar desarrollando la página web de prueba que hemos añadido en la
+carpeta extra para poder presentar mejor los datos a la susodicha entidad que haya
+encargado el proyecto.
+
+
+# Limitaciones y calidad de los datos
+Como conclusión global del trabajo, **consideramos que nuestros datos no han sido los más idóneos para abordar nuestro objetivo de estudio**. Entre las principales limitaciones encontramos la escasa representación de determinados grupos de edad, el desequilibrio de la variable respuesta y la subjetividad de algunas variables, especialmente aquellas relacionadas con la salud mental, al estar basadas en autodiagnósticos y percepciones personales. Para un mejor resultado sería conveniente rediseñar la encuesta, recogiendo una muestra más amplia y equilibrada, e incorporar instrumentos de medición más objetivos para el diagnóstico de las enfermedades mentales, como evaluaciones realizadas por profesionales de la salud mental, reduciendo así la dependencia de los autodiagnósticos De esta forma, podríamos disponer de datos de mayor calidad, reducir los posibles sesgos y obtener resultados más fiables. A su vez, los datos de escucha también eran autodiagnosticos por lo que convendría tomar muestras de los datos de la plataforma de música de cada persona, de esta manera tendriamos datos más
+objetivos de la música que escuchan. 
 
 
 # Uso de Inteligencia Artificial
@@ -2835,3 +2873,5 @@ o encontrar erratas (como algunas tildes).
 
 En todo caso, el uso de la inteligencia artificial ha sido como herramienta, yendo
 por delante nuestro criterio a la hora de tomar decisiones. 
+
+
